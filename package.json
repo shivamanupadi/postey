@@ -29,7 +29,7 @@
     "jsdom": "^31.0.1",
     "prettier": "^3.10.2",
     "rimraf": "^6.1.4",
-    "turbo": "^2.11.13",
+    "turbo": "^2.11.14",
     "typescript": "^5.9.3"
   },
   "engines": {
