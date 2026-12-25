@@ -6,6 +6,8 @@ ships separately and is not listed here.
 
 ## Unreleased
 
+## 0.0.69 - 2026-12-25
+
 ### Fixed
 
 - Delivery tracking now covers every active domain, not just the one picked at install. Updating turns it on for the domains that were missed, so their emails move from Sent to Delivered and their bounces are recorded.
