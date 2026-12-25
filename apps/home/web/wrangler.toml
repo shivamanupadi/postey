@@ -1,11 +1,15 @@
-# postey.app marketing site + deploy wizard UI - a static-assets-only worker.
+# postey.app marketing site + deploy wizard UI: static assets, plus a small
+# worker that serves the film in parts (Safari needs that to play it).
 # Dynamic paths on this hostname will be claimed by the postey home-api worker
 # via zone routes (postey.app/api/*, /deploy/callback*) once it exists.
 name = "postey-site"
+main = "worker/index.ts"
 compatibility_date = "2026-08-01"
 
 [assets]
 directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/postey-film.mp4"]
 not_found_handling = "single-page-application"
 
 [[routes]]
