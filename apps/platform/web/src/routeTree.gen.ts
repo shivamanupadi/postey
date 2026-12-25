@@ -10,9 +10,11 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ContactsRouteImport } from './routes/contacts'
 import { Route as InboxRouteImport } from './routes/inbox'
 import { Route as KeysRouteImport } from './routes/keys'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as MailboxesRouteImport } from './routes/mailboxes'
 import { Route as McpRouteImport } from './routes/mcp'
 import { Route as MembersRouteImport } from './routes/members'
 import { Route as SendingRouteImport } from './routes/sending'
@@ -23,12 +25,20 @@ import { Route as DomainsIndexRouteImport } from './routes/domains.index'
 import { Route as EmailsIndexRouteImport } from './routes/emails.index'
 import { Route as EmailsIdRouteImport } from './routes/emails.$id'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
+import { Route as MailFolderRouteImport } from './routes/mail.$folder'
+import { Route as SettingsIndexRouteImport } from './routes/settings.index'
+import { Route as SettingsPageRouteImport } from './routes/settings.$page'
 import { Route as DomainsIdIndexRouteImport } from './routes/domains.$id.index'
 import { Route as DomainsIdTabRouteImport } from './routes/domains.$id.$tab'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContactsRoute = ContactsRouteImport.update({
+  id: '/contacts',
+  path: '/contacts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InboxRoute = InboxRouteImport.update({
@@ -44,6 +54,11 @@ const KeysRoute = KeysRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MailboxesRoute = MailboxesRouteImport.update({
+  id: '/mailboxes',
+  path: '/mailboxes',
   getParentRoute: () => rootRouteImport,
 } as any)
 const McpRoute = McpRouteImport.update({
@@ -96,6 +111,21 @@ const InviteTokenRoute = InviteTokenRouteImport.update({
   path: '/invite/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MailFolderRoute = MailFolderRouteImport.update({
+  id: '/mail/$folder',
+  path: '/mail/$folder',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsIndexRoute = SettingsIndexRouteImport.update({
+  id: '/settings/',
+  path: '/settings/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsPageRoute = SettingsPageRouteImport.update({
+  id: '/settings/$page',
+  path: '/settings/$page',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const DomainsIdIndexRoute = DomainsIdIndexRouteImport.update({
   id: '/domains/$id/',
   path: '/domains/$id/',
@@ -109,9 +139,11 @@ const DomainsIdTabRoute = DomainsIdTabRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/contacts': typeof ContactsRoute
   '/inbox': typeof InboxRoute
   '/keys': typeof KeysRoute
   '/login': typeof LoginRoute
+  '/mailboxes': typeof MailboxesRoute
   '/mcp': typeof McpRoute
   '/members': typeof MembersRoute
   '/sending': typeof SendingRoute
@@ -120,16 +152,21 @@ export interface FileRoutesByFullPath {
   '/webhooks': typeof WebhooksRoute
   '/emails/$id': typeof EmailsIdRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/mail/$folder': typeof MailFolderRoute
+  '/settings/$page': typeof SettingsPageRoute
   '/domains/': typeof DomainsIndexRoute
   '/emails/': typeof EmailsIndexRoute
+  '/settings/': typeof SettingsIndexRoute
   '/domains/$id/$tab': typeof DomainsIdTabRoute
   '/domains/$id/': typeof DomainsIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/contacts': typeof ContactsRoute
   '/inbox': typeof InboxRoute
   '/keys': typeof KeysRoute
   '/login': typeof LoginRoute
+  '/mailboxes': typeof MailboxesRoute
   '/mcp': typeof McpRoute
   '/members': typeof MembersRoute
   '/sending': typeof SendingRoute
@@ -138,17 +175,22 @@ export interface FileRoutesByTo {
   '/webhooks': typeof WebhooksRoute
   '/emails/$id': typeof EmailsIdRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/mail/$folder': typeof MailFolderRoute
+  '/settings/$page': typeof SettingsPageRoute
   '/domains': typeof DomainsIndexRoute
   '/emails': typeof EmailsIndexRoute
+  '/settings': typeof SettingsIndexRoute
   '/domains/$id/$tab': typeof DomainsIdTabRoute
   '/domains/$id': typeof DomainsIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/contacts': typeof ContactsRoute
   '/inbox': typeof InboxRoute
   '/keys': typeof KeysRoute
   '/login': typeof LoginRoute
+  '/mailboxes': typeof MailboxesRoute
   '/mcp': typeof McpRoute
   '/members': typeof MembersRoute
   '/sending': typeof SendingRoute
@@ -157,8 +199,11 @@ export interface FileRoutesById {
   '/webhooks': typeof WebhooksRoute
   '/emails/$id': typeof EmailsIdRoute
   '/invite/$token': typeof InviteTokenRoute
+  '/mail/$folder': typeof MailFolderRoute
+  '/settings/$page': typeof SettingsPageRoute
   '/domains/': typeof DomainsIndexRoute
   '/emails/': typeof EmailsIndexRoute
+  '/settings/': typeof SettingsIndexRoute
   '/domains/$id/$tab': typeof DomainsIdTabRoute
   '/domains/$id/': typeof DomainsIdIndexRoute
 }
@@ -166,9 +211,11 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/contacts'
     | '/inbox'
     | '/keys'
     | '/login'
+    | '/mailboxes'
     | '/mcp'
     | '/members'
     | '/sending'
@@ -177,16 +224,21 @@ export interface FileRouteTypes {
     | '/webhooks'
     | '/emails/$id'
     | '/invite/$token'
+    | '/mail/$folder'
+    | '/settings/$page'
     | '/domains/'
     | '/emails/'
+    | '/settings/'
     | '/domains/$id/$tab'
     | '/domains/$id/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/contacts'
     | '/inbox'
     | '/keys'
     | '/login'
+    | '/mailboxes'
     | '/mcp'
     | '/members'
     | '/sending'
@@ -195,16 +247,21 @@ export interface FileRouteTypes {
     | '/webhooks'
     | '/emails/$id'
     | '/invite/$token'
+    | '/mail/$folder'
+    | '/settings/$page'
     | '/domains'
     | '/emails'
+    | '/settings'
     | '/domains/$id/$tab'
     | '/domains/$id'
   id:
     | '__root__'
     | '/'
+    | '/contacts'
     | '/inbox'
     | '/keys'
     | '/login'
+    | '/mailboxes'
     | '/mcp'
     | '/members'
     | '/sending'
@@ -213,17 +270,22 @@ export interface FileRouteTypes {
     | '/webhooks'
     | '/emails/$id'
     | '/invite/$token'
+    | '/mail/$folder'
+    | '/settings/$page'
     | '/domains/'
     | '/emails/'
+    | '/settings/'
     | '/domains/$id/$tab'
     | '/domains/$id/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  ContactsRoute: typeof ContactsRoute
   InboxRoute: typeof InboxRoute
   KeysRoute: typeof KeysRoute
   LoginRoute: typeof LoginRoute
+  MailboxesRoute: typeof MailboxesRoute
   McpRoute: typeof McpRoute
   MembersRoute: typeof MembersRoute
   SendingRoute: typeof SendingRoute
@@ -232,8 +294,11 @@ export interface RootRouteChildren {
   WebhooksRoute: typeof WebhooksRoute
   EmailsIdRoute: typeof EmailsIdRoute
   InviteTokenRoute: typeof InviteTokenRoute
+  MailFolderRoute: typeof MailFolderRoute
+  SettingsPageRoute: typeof SettingsPageRoute
   DomainsIndexRoute: typeof DomainsIndexRoute
   EmailsIndexRoute: typeof EmailsIndexRoute
+  SettingsIndexRoute: typeof SettingsIndexRoute
   DomainsIdTabRoute: typeof DomainsIdTabRoute
   DomainsIdIndexRoute: typeof DomainsIdIndexRoute
 }
@@ -245,6 +310,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contacts': {
+      id: '/contacts'
+      path: '/contacts'
+      fullPath: '/contacts'
+      preLoaderRoute: typeof ContactsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/inbox': {
@@ -266,6 +338,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mailboxes': {
+      id: '/mailboxes'
+      path: '/mailboxes'
+      fullPath: '/mailboxes'
+      preLoaderRoute: typeof MailboxesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mcp': {
@@ -338,6 +417,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InviteTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mail/$folder': {
+      id: '/mail/$folder'
+      path: '/mail/$folder'
+      fullPath: '/mail/$folder'
+      preLoaderRoute: typeof MailFolderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/': {
+      id: '/settings/'
+      path: '/settings'
+      fullPath: '/settings/'
+      preLoaderRoute: typeof SettingsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings/$page': {
+      id: '/settings/$page'
+      path: '/settings/$page'
+      fullPath: '/settings/$page'
+      preLoaderRoute: typeof SettingsPageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/domains/$id/': {
       id: '/domains/$id/'
       path: '/domains/$id'
@@ -357,9 +457,11 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  ContactsRoute: ContactsRoute,
   InboxRoute: InboxRoute,
   KeysRoute: KeysRoute,
   LoginRoute: LoginRoute,
+  MailboxesRoute: MailboxesRoute,
   McpRoute: McpRoute,
   MembersRoute: MembersRoute,
   SendingRoute: SendingRoute,
@@ -368,8 +470,11 @@ const rootRouteChildren: RootRouteChildren = {
   WebhooksRoute: WebhooksRoute,
   EmailsIdRoute: EmailsIdRoute,
   InviteTokenRoute: InviteTokenRoute,
+  MailFolderRoute: MailFolderRoute,
+  SettingsPageRoute: SettingsPageRoute,
   DomainsIndexRoute: DomainsIndexRoute,
   EmailsIndexRoute: EmailsIndexRoute,
+  SettingsIndexRoute: SettingsIndexRoute,
   DomainsIdTabRoute: DomainsIdTabRoute,
   DomainsIdIndexRoute: DomainsIdIndexRoute,
 }

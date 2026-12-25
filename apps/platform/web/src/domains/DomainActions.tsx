@@ -1,31 +1,26 @@
 /**
  * Archive, unarchive and delete for one domain, with their confirmations.
- * `onDone` gets the domain and the status it ended up in (`deleted` after a
- * delete).
+ * `onDone` gets the status it ended up in (`deleted` after a delete).
  */
 import { useState, type ReactElement } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
-import { ConfirmDialog, ErrorNote } from '@/lib/ui';
+import { Button, Confirm, ErrorNote, Mono, toast } from '@/lib/ui';
 import type { DomainRow } from './model';
-import { Btn } from '@/lib/kit';
 
 type Pending = { kind: 'archive' | 'unarchive' | 'delete'; d: DomainRow } | null;
 
 export function DomainActions({
   d,
   onDone,
-  onBusy,
 }: {
   d: DomainRow;
-  onDone?: (id: string, status: string) => void;
-  onBusy?: (busy: boolean) => void;
+  onDone: (status: 'archived' | 'active' | 'deleted') => void;
 }): ReactElement {
   const qc = useQueryClient();
   const [pending, setPending] = useState<Pending>(null);
   const run = useMutation({
     mutationFn: async (p: NonNullable<Pending>) => {
-      onBusy?.(true);
       if (p.kind === 'archive') await api.post(`/api/domains/${p.d.id}/archive`);
       if (p.kind === 'unarchive') await api.post(`/api/domains/${p.d.id}/activate`);
       if (p.kind === 'delete') await api.delete(`/api/domains/${p.d.id}`);
@@ -43,13 +38,12 @@ export function DomainActions({
       ]);
       return p;
     },
-    onSettled: () => onBusy?.(false),
     onSuccess: (p) => {
       setPending(null);
-      onDone?.(
-        p.d.id,
-        p.kind === 'archive' ? 'archived' : p.kind === 'unarchive' ? 'active' : 'deleted'
-      );
+      const status =
+        p.kind === 'archive' ? 'archived' : p.kind === 'unarchive' ? 'active' : 'deleted';
+      toast(status === 'active' ? `${p.d.name} is unarchived` : `${p.d.name} ${status}`);
+      onDone(status);
     },
   });
   const open = (kind: NonNullable<Pending>['kind']): void => {
@@ -61,75 +55,72 @@ export function DomainActions({
     setPending(null);
   };
 
+  const s = (n: number): string => (n === 1 ? '' : 's');
+
   return (
     <>
-      <div className="flex items-center justify-end gap-2">
-        {d.status === 'archived' && (
-          <Btn variant="secondary" onClick={() => open('unarchive')}>
-            Unarchive
-          </Btn>
-        )}
-        {d.status === 'active' && (
-          <Btn variant="secondary" onClick={() => open('archive')}>
-            Archive
-          </Btn>
-        )}
-        {/* An active domain is archived first: that is what stops sending. */}
-        {d.status !== 'active' && (
-          <Btn variant="danger" onClick={() => open('delete')}>
-            Delete
-          </Btn>
-        )}
-      </div>
+      {d.status === 'archived' && (
+        <Button variant="plain" onClick={() => open('unarchive')}>
+          Unarchive
+        </Button>
+      )}
+      {d.status === 'active' && (
+        <Button variant="plain" onClick={() => open('archive')}>
+          Archive
+        </Button>
+      )}
+      {/* An active domain is archived first: that is what stops sending. */}
+      {d.status !== 'active' && (
+        <Button variant="danger" onClick={() => open('delete')}>
+          Delete
+        </Button>
+      )}
 
       {pending?.kind === 'delete' && (
-        <ConfirmDialog
+        <Confirm
           title={`Delete ${d.name}?`}
-          sub="This cannot be undone."
+          sub="This can’t be undone."
           confirmLabel="Delete domain"
           confirmWord={d.name}
           busy={run.isPending}
           onConfirm={() => run.mutate(pending)}
           onCancel={cancel}
         >
-          <p className="text-[12.5px] leading-relaxed text-ink-soft">
-            The domain is unregistered from this instance and sending from{' '}
-            <code className="font-mono">@{d.name}</code> stops immediately. A domain with send
-            history can't be deleted: archive it instead.
+          <p>
+            Sending from <Mono>@{d.name}</Mono> stops right away. A domain that has sent email can’t
+            be deleted, only archived.
           </p>
-          {(d.key_count > 0 || d.template_count > 0 || d.address_count > 0) && (
-            <ul className="mt-3 space-y-1 rounded-[10px] bg-bad-soft px-3.5 py-3 text-xs leading-relaxed text-[#7a1f16]">
-              {d.key_count > 0 && (
-                <li>
-                  • {d.key_count} API key{d.key_count > 1 ? 's' : ''} scoped to this domain will be
-                  revoked
-                </li>
-              )}
-              {d.template_count > 0 && (
-                <li>
-                  • {d.template_count} scoped template{d.template_count > 1 ? 's' : ''} become
-                  shared
-                </li>
-              )}
-              {d.address_count > 0 && (
-                <li>
-                  • {d.address_count} inbox address{d.address_count > 1 ? 'es' : ''} and their
-                  stored mail are deleted
-                </li>
-              )}
-              <li>• Suppressions scoped to this domain are removed</li>
-            </ul>
-          )}
-          <p className="mt-2.5 text-[11.5px] leading-relaxed text-ink-soft">
-            Nothing changes in Cloudflare: onboarding, DNS records and routing rules stay as they
-            are, and re-adding the domain later picks them right back up.
+          <ul className="grid list-disc gap-1 pl-5">
+            {d.key_count > 0 && (
+              <li>
+                {d.key_count} API key{s(d.key_count)} for this domain{' '}
+                {d.key_count === 1 ? 'is' : 'are'} revoked
+              </li>
+            )}
+            {d.address_count > 0 && (
+              <li>
+                {d.address_count} mailbox{d.address_count === 1 ? '' : 'es'} and their stored email
+                are deleted
+              </li>
+            )}
+            {d.template_count > 0 && (
+              <li>
+                {d.template_count} template{s(d.template_count)} for this domain start
+                {d.template_count === 1 ? 's' : ''} working on all domains
+              </li>
+            )}
+            <li>Suppressions for this domain are removed</li>
+          </ul>
+          <p className="text-mute">
+            Nothing changes in Cloudflare. If you add the domain again later, its setup there still
+            counts.
           </p>
           <ErrorNote error={run.error} />
-        </ConfirmDialog>
+        </Confirm>
       )}
 
       {pending?.kind === 'archive' && (
-        <ConfirmDialog
+        <Confirm
           title={`Archive ${d.name}?`}
           sub="You can unarchive it any time."
           confirmLabel="Archive domain"
@@ -138,33 +129,27 @@ export function DomainActions({
           onConfirm={() => run.mutate(pending)}
           onCancel={cancel}
         >
-          <p className="text-[12.5px] leading-relaxed text-ink-soft">
-            Sending from <code className="font-mono">@{d.name}</code> stops immediately: the API
-            rejects new sends for it. The email history, scoped keys, and templates stay exactly as
-            they are, and unarchiving proves the account again and turns sending back on.
-            {d.address_count > 0 &&
-              ` Receiving is separate: its ${d.address_count} inbox address${d.address_count > 1 ? 'es keep' : ' keeps'} receiving until you turn receiving off.`}
+          <p>
+            Sending from <Mono>@{d.name}</Mono> stops right away. Its email history, keys and
+            templates stay.
           </p>
+          {d.address_count > 0 && <p>Its mailboxes keep receiving until you turn receiving off.</p>}
           <ErrorNote error={run.error} />
-        </ConfirmDialog>
+        </Confirm>
       )}
 
       {pending?.kind === 'unarchive' && (
-        <ConfirmDialog
+        <Confirm
           title={`Unarchive ${d.name}?`}
-          sub="Re-verifies the onboarding records, then turns sending back on."
+          sub="Postey sends a test email first, then turns sending back on."
           confirmLabel="Unarchive domain"
           danger={false}
           busy={run.isPending}
           onConfirm={() => run.mutate(pending)}
           onCancel={cancel}
         >
-          <p className="text-[12.5px] leading-relaxed text-ink-soft">
-            Sending from <code className="font-mono">@{d.name}</code> resumes as soon as Cloudflare
-            accepts a test send from it. Keys, templates and the email history were never touched.
-          </p>
           <ErrorNote error={run.error} />
-        </ConfirmDialog>
+        </Confirm>
       )}
     </>
   );

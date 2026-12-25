@@ -1,27 +1,35 @@
-import { lazy, Suspense, useState, type ReactElement, type FormEvent, type ReactNode } from 'react';
+import { useState, type ReactElement } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check } from 'lucide-react';
+import { ChevronRight, Plus, Webhook } from 'lucide-react';
 import { api, fmtTime } from '@/lib/api';
 import {
-  Badge,
   Button,
-  ConfirmDialog,
+  Checkbox,
+  CodeBlock,
+  Confirm,
+  CopyButton,
+  Dialog,
   Drawer,
   Empty,
   ErrorNote,
   Field,
   Input,
-  Modal,
-  PageHeader,
-  Segmented,
+  KV,
+  Mono,
+  Note,
+  Page,
+  PageHead,
+  Seg,
+  Skeleton,
   Table,
-  useCopy,
+  TableSkeleton,
+  Tag,
+  TextButton,
+  toast,
 } from '@/lib/ui';
 
-const CodeEditor = lazy(() => import('@/lib/code-editor'));
-
-/* ── signature-verification snippets ─────────────────────────────── */
+/* ── checking the signature, in code ─────────────────────────────────── */
 
 type VerifyLang = 'node' | 'python';
 
@@ -82,45 +90,23 @@ def verify_postey(raw_body: bytes, timestamp: str | None, signature: str | None)
 
 function VerifySnippet(): ReactElement {
   const [lang, setLang] = useState<VerifyLang>('node');
-  const { copied, copy } = useCopy();
-  const snippet = VERIFY_SNIPPETS[lang];
   return (
-    <div>
-      <div className="flex items-center justify-between">
-        <Segmented options={['node', 'python'] as const} value={lang} onChange={setLang} />
-        <button
-          type="button"
-          onClick={() => {
-            copy(snippet);
-          }}
-          className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
-            copied
-              ? 'bg-accent-soft text-accent-deep'
-              : 'border border-line text-ink-soft hover:bg-card hover:text-ink'
-          }`}
-        >
-          {copied ? 'Copied ✓' : 'Copy'}
-        </button>
-      </div>
-      <div className="mt-2 overflow-hidden rounded-xl border border-line">
-        <Suspense
-          fallback={
-            <div className="flex h-[180px] items-center justify-center bg-card text-xs text-ink-soft">
-              Loading…
-            </div>
-          }
-        >
-          <CodeEditor
-            value={snippet}
-            lang={lang === 'node' ? 'javascript' : 'python'}
-            readOnly
-            height="auto"
-          />
-        </Suspense>
-      </div>
-    </div>
+    <>
+      <Seg
+        label="Language"
+        options={[
+          { value: 'node', label: 'Node' },
+          { value: 'python', label: 'Python' },
+        ]}
+        value={lang}
+        onChange={setLang}
+      />
+      <CodeBlock className="mt-3" height="380px" code={VERIFY_SNIPPETS[lang]} />
+    </>
   );
 }
+
+/* ── data ────────────────────────────────────────────────────────────── */
 
 export const Route = createFileRoute('/webhooks')({
   component: WebhooksPage,
@@ -144,15 +130,17 @@ interface DeliveryRow {
   last_attempt_at: number | null;
 }
 
-const ALL_EVENTS = [
-  'email.sent',
-  'email.delivered',
-  'email.bounced',
-  'email.complained',
-  'email.failed',
-  'email.suppressed',
-  'email.reply.received',
-];
+const EVENTS: Record<string, string> = {
+  'email.sent': 'Sent',
+  'email.delivered': 'Delivered',
+  'email.bounced': 'Bounced',
+  'email.complained': 'Marked as spam',
+  'email.failed': 'Failed',
+  'email.suppressed': 'Suppressed',
+  'email.reply.received': 'Reply received',
+};
+const ALL_EVENTS = Object.keys(EVENTS);
+const eventName = (e: string | null): string => (e ? (EVENTS[e] ?? e) : 'Event');
 
 const eventsOf = (h: WebhookRow): string[] => {
   try {
@@ -169,39 +157,43 @@ const useDeliveries = (hookId: string) =>
     staleTime: 15_000,
   });
 
-/** Last few deliveries as colored ticks, oldest left. */
+/** The last few deliveries as green or red marks, oldest on the left. */
 function DeliveryTicks({ hookId }: { hookId: string }): ReactElement {
   const deliveries = useDeliveries(hookId);
+  if (deliveries.isLoading) return <Skeleton className="h-[17px] w-20" />;
   const recent = (deliveries.data ?? []).slice(0, 8).reverse();
-  if (!recent.length) return <span className="text-[11px] text-ink-soft">no deliveries yet</span>;
+  if (!recent.length)
+    return <span className="text-mute">{deliveries.error ? 'Couldn’t load' : 'None yet'}</span>;
+  const good = recent.filter((d) => d.status === 'delivered').length;
   return (
-    <span className="inline-flex items-center gap-[3px]">
+    <span
+      role="img"
+      aria-label={`${good} of the last ${recent.length} arrived`}
+      className="flex gap-[3px]"
+    >
       {recent.map((d) => (
-        <span
+        <i
           key={d.id}
-          title={`${d.event_type ?? 'event'} · ${d.response_code ?? 'no response'}`}
-          className={`h-4 w-[7px] rounded-[3px] ${d.status === 'delivered' ? 'bg-ok/75' : 'bg-bad/85'}`}
+          title={`${eventName(d.event_type)}: ${d.response_code ?? 'no answer'}`}
+          className={`k-grow h-[17px] w-[7px] rounded-[3px] ${d.status === 'delivered' ? 'bg-[#5cb585]' : 'bg-[#e0685c]'}`}
         />
       ))}
     </span>
   );
 }
 
-function DisabledBadge(): ReactElement {
-  return (
-    <span className="inline-block rounded-full bg-paper-deep px-2.5 py-0.5 text-[11.5px] font-semibold text-ink-soft">
-      disabled
-    </span>
-  );
-}
+const StateTag = ({ on }: { on: boolean }): ReactElement => (
+  <Tag tone={on ? 'ok' : 'plain'}>{on ? 'On' : 'Off'}</Tag>
+);
 
-/** The full secret is fetched on Reveal or Copy and held only while the
- *  drawer is open - the endpoint list carries just its first characters. */
+/* ── one endpoint ────────────────────────────────────────────────────── */
+
+/** The full secret is only fetched for Show or Copy, and forgotten when the
+ *  drawer closes. The list carries just its first characters. */
 function SecretRow({ id, prefix }: { id: string; prefix: string }): ReactElement {
   const [secret, setSecret] = useState<string | null>(null);
-  const [revealed, setRevealed] = useState(false);
+  const [shown, setShown] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { copied, copy } = useCopy();
   const load = async (): Promise<string | null> => {
     if (secret) return secret;
     try {
@@ -214,43 +206,26 @@ function SecretRow({ id, prefix }: { id: string; prefix: string }): ReactElement
       return null;
     }
   };
-  const btn =
-    'rounded-[7px] border border-line bg-card px-2.5 py-1 text-[11px] font-bold text-ink-soft transition hover:text-ink';
   return (
-    <div>
-      <div className="flex items-center gap-2 rounded-[10px] border border-line-soft bg-paper px-3 py-2">
-        <code className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-ink-soft">
-          {revealed && secret ? secret : `${prefix.slice(0, 6)}${'•'.repeat(16)}`}
+    <>
+      <div className="k-copyline">
+        <code className="k-mono">
+          {shown && secret ? secret : `${prefix.slice(0, 6)}${'•'.repeat(16)}`}
         </code>
-        <button
-          type="button"
+        <Button
+          variant="plain"
+          size="sm"
           onClick={() => {
-            if (revealed) setRevealed(false);
-            else void load().then((s) => s && setRevealed(true));
+            if (shown) setShown(false);
+            else void load().then((s) => s && setShown(true));
           }}
-          className={btn}
         >
-          {revealed ? 'Hide' : 'Reveal'}
-        </button>
-        <button
-          type="button"
-          onClick={() => void load().then((s) => s && copy(s))}
-          className={`${btn} ${copied ? 'border-accent/40 text-accent-deep' : ''}`}
-        >
-          {copied ? 'Copied ✓' : 'Copy'}
-        </button>
+          {shown ? 'Hide' : 'Show'}
+        </Button>
+        <CopyButton text={load} />
       </div>
-      {error && <p className="mt-1.5 text-[11px] font-semibold text-bad">{error}</p>}
-    </div>
-  );
-}
-
-function DrawerSection({ title, children }: { title: string; children: ReactNode }): ReactElement {
-  return (
-    <section>
-      <h3 className="mb-2 text-[12.5px] font-semibold text-ink">{title}</h3>
-      {children}
-    </section>
+      <ErrorNote error={error} className="mt-2" />
+    </>
   );
 }
 
@@ -262,13 +237,14 @@ interface TestResult {
   error?: string;
 }
 
-function WebhookDrawer({
+function EndpointDrawer({
   h,
   onClose,
   onEdit,
   onToggle,
   onDelete,
   toggling,
+  toggleError,
 }: {
   h: WebhookRow;
   onClose: () => void;
@@ -276,6 +252,7 @@ function WebhookDrawer({
   onToggle: () => void;
   onDelete: () => void;
   toggling: boolean;
+  toggleError: unknown;
 }): ReactElement {
   const qc = useQueryClient();
   const deliveries = useDeliveries(h.id);
@@ -286,99 +263,177 @@ function WebhookDrawer({
   const t = test.data;
   return (
     <Drawer
-      title={<span className="break-all font-mono text-[14px]">{h.url}</span>}
-      sub={
-        <span className="flex items-center gap-2.5">
-          {h.enabled ? <Badge status="active" /> : <DisabledBadge />}
-          <span className="text-[11px] text-ink-soft">added {fmtTime(h.created_at)}</span>
-        </span>
-      }
+      title={<Mono className="!text-[15px] !tracking-normal">{h.url}</Mono>}
+      sub={`Added ${fmtTime(h.created_at)}`}
       onClose={onClose}
     >
-      <div className="space-y-5">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" onClick={onEdit}>
-            Edit
-          </Button>
-          <Button variant="ghost" onClick={() => test.mutate()} disabled={test.isPending}>
-            {test.isPending ? 'Sending…' : 'Send test'}
-          </Button>
-          <Button variant="ghost" onClick={onToggle} disabled={toggling}>
-            {h.enabled ? 'Disable' : 'Enable'}
-          </Button>
-          <Button variant="danger" onClick={onDelete}>
-            Delete
-          </Button>
-        </div>
-        {t && (
-          <p
-            className={`rounded-[10px] px-3.5 py-2.5 font-mono text-[11.5px] ${
-              t.ok ? 'bg-ok-soft text-ok' : 'bg-bad-soft text-bad'
-            }`}
-          >
-            {t.ok ? '✓' : '✗'} {t.event} · {t.response_code ?? t.error ?? 'no response'} ·{' '}
-            {t.duration_ms}ms
-          </p>
-        )}
-        <ErrorNote error={test.error} />
-        <DrawerSection title="Signing secret">
-          <SecretRow id={h.id} prefix={h.secret_prefix} />
-          <p className="mt-2 text-[11px] leading-relaxed text-ink-soft">
-            Every delivery carries <code className="font-mono text-[10.5px]">Postey-Timestamp</code>{' '}
-            (Unix seconds) and <code className="font-mono text-[10.5px]">Postey-Signature-V2</code>:{' '}
-            <code className="font-mono text-[10.5px]">sha256=</code> + HMAC-SHA256 of{' '}
-            <code className="font-mono text-[10.5px]">timestamp.body</code> with this secret, hex.
-            Reject requests whose timestamp is more than 5 minutes old. The older{' '}
-            <code className="font-mono text-[10.5px]">Postey-Signature</code> (body only) is still
-            sent.
-          </p>
-        </DrawerSection>
-        <DrawerSection title="Verify incoming requests">
-          <VerifySnippet />
-        </DrawerSection>
-        <DrawerSection title="Subscribed events">
-          <div className="flex flex-wrap gap-1">
-            {eventsOf(h).map((ev) => (
-              <span
-                key={ev}
-                className="rounded-full border border-line-soft bg-paper px-2.5 py-0.5 font-mono text-[10px] text-ink-soft"
-              >
-                {ev}
-              </span>
-            ))}
-          </div>
-        </DrawerSection>
-        <DrawerSection title="Recent deliveries">
-          {deliveries.data?.length ? (
-            <div className="divide-y divide-[#efe9df]">
-              {deliveries.data.slice(0, 20).map((d) => (
-                <div key={d.id} className="flex items-center gap-2.5 py-2 text-xs">
-                  <span
-                    className={`h-[7px] w-[7px] shrink-0 rounded-full ${d.status === 'delivered' ? 'bg-ok' : 'bg-bad'}`}
-                  />
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px]">
-                    {d.event_type ?? 'event'}
-                  </span>
-                  <span className="shrink-0 font-mono text-[10.5px] text-ink-soft">
-                    {d.response_code ?? 'no response'}
-                    {d.attempts > 1 ? ` · ${d.attempts} attempts` : ''}
-                  </span>
-                  <span className="shrink-0 text-[10.5px] text-ink-soft/80">
-                    {d.last_attempt_at ? fmtTime(d.last_attempt_at) : '-'}
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-xs text-ink-soft">
-              {deliveries.isLoading ? 'Loading…' : 'No deliveries yet.'}
-            </p>
-          )}
-        </DrawerSection>
+      <div className="flex flex-wrap items-center gap-[7px]">
+        <StateTag on={Boolean(h.enabled)} />
+        <span className="flex-1" />
+        <Button variant="plain" size="sm" onClick={onEdit}>
+          Edit
+        </Button>
+        <Button variant="plain" size="sm" onClick={() => test.mutate()} disabled={test.isPending}>
+          {test.isPending ? 'Sending…' : 'Send test'}
+        </Button>
+        <Button variant="plain" size="sm" onClick={onToggle} disabled={toggling}>
+          {h.enabled ? 'Turn off' : 'Turn on'}
+        </Button>
+        <Button variant="danger" size="sm" onClick={onDelete}>
+          Delete
+        </Button>
       </div>
+      {t && !test.isPending && (
+        <Note tone={t.ok ? 'good' : 'bad'} className="mt-3.5">
+          {t.response_code
+            ? `It answered ${t.response_code} in ${t.duration_ms} ms.`
+            : `No answer after ${t.duration_ms} ms${t.error ? `: ${t.error}` : '.'}`}{' '}
+          The test event was <Mono>{t.event}</Mono>.
+        </Note>
+      )}
+      <ErrorNote error={test.error ?? toggleError} className="mt-3.5" />
+
+      <h2 className="mt-6">Signing secret</h2>
+      <p className="mb-2.5 text-mute">Use it to check that a call really came from Postey.</p>
+      <SecretRow id={h.id} prefix={h.secret_prefix} />
+
+      <h2 className="mb-2.5 mt-6">Check the signature</h2>
+      <VerifySnippet />
+      <p className="mt-3 text-sm text-mute">
+        Each call has <Mono>Postey-Timestamp</Mono> (Unix seconds) and{' '}
+        <Mono>Postey-Signature-V2</Mono>: <Mono>sha256=</Mono> and the hex HMAC-SHA256 of{' '}
+        <Mono>timestamp.body</Mono>, made with this secret. Turn away anything more than 5 minutes
+        old. The older <Mono>Postey-Signature</Mono>, over the body only, is still sent.
+      </p>
+
+      <h2 className="mb-2.5 mt-6">Events</h2>
+      <div className="flex flex-wrap gap-1.5">
+        {eventsOf(h).map((e) => (
+          <span key={e} title={e}>
+            <Tag>{eventName(e)}</Tag>
+          </span>
+        ))}
+      </div>
+
+      <h2 className="mb-1 mt-6">Recent deliveries</h2>
+      {deliveries.data?.length ? (
+        <KV
+          rows={deliveries.data.slice(0, 20).map((d) => [
+            <span key="e" className="text-ink">
+              {eventName(d.event_type)}
+            </span>,
+            <span key="r" className="flex items-center gap-2.5">
+              <Tag tone={d.status === 'delivered' ? 'ok' : 'bad'}>
+                {d.response_code ?? 'No answer'}
+                {d.attempts > 1 ? `, tried ${d.attempts} times` : ''}
+              </Tag>
+              <span className="text-sm font-normal text-mute">
+                {d.last_attempt_at ? fmtTime(d.last_attempt_at) : 'Not tried yet'}
+              </span>
+            </span>,
+          ])}
+        />
+      ) : deliveries.isLoading ? (
+        <Skeleton className="h-20" />
+      ) : deliveries.error ? (
+        <ErrorNote error={deliveries.error} />
+      ) : (
+        <p className="text-mute">None yet.</p>
+      )}
     </Drawer>
   );
 }
+
+/* ── add and edit ────────────────────────────────────────────────────── */
+
+function EndpointDialog({
+  hook,
+  onClose,
+  onSaved,
+}: {
+  /** Null when adding. */
+  hook: WebhookRow | null;
+  onClose: () => void;
+  /** Called with the new endpoint's id after adding. */
+  onSaved: (createdId: string | null) => void;
+}): ReactElement {
+  const [url, setUrl] = useState(hook?.url ?? '');
+  const [events, setEvents] = useState<string[]>(hook ? eventsOf(hook) : ALL_EVENTS);
+  const save = useMutation({
+    mutationFn: async () => {
+      if (hook) await api.put(`/api/webhooks/${hook.id}`, { url, events });
+      else return (await api.post<{ id: string }>('/api/webhooks', { url, events })).id;
+      return null;
+    },
+    onSuccess: onSaved,
+  });
+  const all = events.length === ALL_EVENTS.length;
+  const ready = Boolean(url) && events.length > 0 && !save.isPending;
+  return (
+    <Dialog
+      title={hook ? 'Edit endpoint' : 'Add an endpoint'}
+      sub="Postey sends the events you choose to this address."
+      onClose={onClose}
+      onSubmit={() => ready && save.mutate()}
+      foot={
+        <>
+          <Button variant="plain" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!ready}>
+            {save.isPending ? 'Saving…' : hook ? 'Save' : 'Add endpoint'}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-[18px]">
+        <Field label="Address">
+          <Input
+            type="url"
+            required
+            placeholder="https://api.yourapp.com/postey"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+        </Field>
+        <fieldset>
+          <legend className="sr-only">Events</legend>
+          <div className="mb-[7px] flex items-center justify-between">
+            <span aria-hidden className="font-semibold">
+              Events
+            </span>
+            <TextButton className="text-sm" onClick={() => setEvents(all ? [] : ALL_EVENTS)}>
+              {all ? 'Clear all' : 'Select all'}
+            </TextButton>
+          </div>
+          <div className="grid gap-x-4 sm:grid-cols-2">
+            {ALL_EVENTS.map((ev) => (
+              <Checkbox
+                key={ev}
+                checked={events.includes(ev)}
+                onChange={(on) =>
+                  setEvents(ALL_EVENTS.filter((x) => (x === ev ? on : events.includes(x))))
+                }
+                className="py-2"
+              >
+                <span className="min-w-0">
+                  <b className="block">{EVENTS[ev]}</b>
+                  <Mono className="text-mute">{ev}</Mono>
+                </span>
+              </Checkbox>
+            ))}
+          </div>
+        </fieldset>
+        {!hook && (
+          <p className="text-mute">Postey makes a signing secret for it. You’ll see it next.</p>
+        )}
+        <ErrorNote error={save.error} />
+      </div>
+    </Dialog>
+  );
+}
+
+/* ── the page ────────────────────────────────────────────────────────── */
 
 function WebhooksPage(): ReactElement {
   const qc = useQueryClient();
@@ -386,32 +441,15 @@ function WebhooksPage(): ReactElement {
     queryKey: ['webhooks'],
     queryFn: () => api.get<WebhookRow[]>('/api/webhooks'),
   });
-
-  /** null = closed; 'new' = create; WebhookRow = edit. */
   const [editing, setEditing] = useState<WebhookRow | 'new' | null>(null);
-  const [url, setUrl] = useState('');
-  const [events, setEvents] = useState<string[]>([...ALL_EVENTS]);
-  const [inspectingId, setInspectingId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<WebhookRow | null>(null);
-
-  const inspecting = hooks.data?.find((h) => h.id === inspectingId) ?? null;
+  const open = hooks.data?.find((h) => h.id === openId) ?? null;
 
   const refresh = (): void => {
     void qc.invalidateQueries({ queryKey: ['webhooks'] });
     void qc.invalidateQueries({ queryKey: ['counts'] });
   };
-  const save = useMutation({
-    mutationFn: () =>
-      editing === 'new'
-        ? api.post<{ id: string; secret: string }>('/api/webhooks', { url, events })
-        : api.put(`/api/webhooks/${(editing as WebhookRow).id}`, { url, events }),
-    onSuccess: (data) => {
-      // After creating, open the drawer so the signing secret is right there.
-      if (editing === 'new') setInspectingId((data as { id: string }).id);
-      setEditing(null);
-      refresh();
-    },
-  });
   const toggle = useMutation({
     mutationFn: (h: WebhookRow) => api.put(`/api/webhooks/${h.id}`, { enabled: !h.enabled }),
     onSuccess: refresh,
@@ -420,202 +458,136 @@ function WebhooksPage(): ReactElement {
     mutationFn: (id: string) => api.delete(`/api/webhooks/${id}`),
     onSuccess: () => {
       setDeleting(null);
-      setInspectingId(null);
+      setOpenId(null);
+      toast('Endpoint deleted');
       refresh();
     },
   });
-
-  const openNew = (): void => {
-    setUrl('');
-    setEvents([...ALL_EVENTS]);
-    save.reset();
-    setEditing('new');
+  const show = (id: string): void => {
+    toggle.reset();
+    setOpenId(id);
   };
-  const openEdit = (h: WebhookRow): void => {
-    setUrl(h.url);
-    setEvents(eventsOf(h));
-    save.reset();
-    setEditing(h);
-  };
-
-  const submit = (e: FormEvent): void => {
-    e.preventDefault();
-    if (url && events.length) save.mutate();
-  };
+  const add = (
+    <Button onClick={() => setEditing('new')}>
+      <Plus />
+      Add endpoint
+    </Button>
+  );
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <PageHeader
+    <Page>
+      <PageHead
         title="Webhooks"
-        sub="Signed delivery events - delivered, bounced, complained, failed - pushed to your endpoints."
-        action={<Button onClick={openNew}>Add endpoint</Button>}
+        sub="Postey calls these addresses when something happens to an email."
+        action={add}
       />
-      <ErrorNote error={toggle.error} />
-
-      {hooks.data?.length ? (
+      {hooks.isLoading ? (
+        <TableSkeleton rows={3} />
+      ) : !hooks.data ? (
+        <Empty error={hooks.error} onRetry={() => void hooks.refetch()} />
+      ) : hooks.data.length ? (
         <Table head={['Endpoint', 'Events', 'Last deliveries', 'Status', '']}>
           {hooks.data.map((h) => (
-            <tr
-              key={h.id}
-              onClick={() => setInspectingId(h.id)}
-              className="cursor-pointer transition hover:bg-paper/60"
-            >
-              <td className="max-w-72 truncate px-4 py-3 font-mono text-xs font-semibold">
-                {h.url}
+            <tr key={h.id} data-click="" onClick={() => show(h.id)}>
+              <td>
+                <Mono className="block max-w-[340px] truncate">{h.url}</Mono>
               </td>
-              <td className="px-4 py-3 text-xs text-ink-soft">{eventsOf(h).length} events</td>
-              <td className="px-4 py-3">
+              <td>
+                {eventsOf(h).length} event{eventsOf(h).length === 1 ? '' : 's'}
+              </td>
+              <td>
                 <DeliveryTicks hookId={h.id} />
               </td>
-              <td className="px-4 py-3">
-                {h.enabled ? <Badge status="active" /> : <DisabledBadge />}
+              <td>
+                <StateTag on={Boolean(h.enabled)} />
               </td>
-              <td className="px-4 py-3 text-right text-ink-soft">›</td>
+              <td className="!text-right">
+                <Button
+                  variant="plain"
+                  size="sm"
+                  aria-label={`Open ${h.url}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    show(h.id);
+                  }}
+                >
+                  Open
+                  <ChevronRight className="-mr-1.5" />
+                </Button>
+              </td>
             </tr>
           ))}
         </Table>
       ) : (
-        <Empty error={hooks.error} onRetry={() => void hooks.refetch()}>
-          {hooks.isLoading ? 'Loading…' : 'No webhooks configured.'}
+        <Empty icon={<Webhook />} title="No webhooks yet" action={add}>
+          Add an address and Postey tells it when email is delivered, bounces or gets a reply.
         </Empty>
       )}
 
-      {inspecting && !deleting && (
-        <WebhookDrawer
-          h={inspecting}
-          onClose={() => setInspectingId(null)}
-          onEdit={() => openEdit(inspecting)}
-          onToggle={() => toggle.mutate(inspecting)}
+      {open && (
+        <EndpointDrawer
+          key={open.id}
+          h={open}
+          onClose={() => setOpenId(null)}
+          onEdit={() => setEditing(open)}
+          onToggle={() => toggle.mutate(open)}
           onDelete={() => {
             remove.reset();
-            setDeleting(inspecting);
+            setDeleting(open);
           }}
           toggling={toggle.isPending}
+          toggleError={toggle.error}
         />
       )}
-
       {editing && (
-        <Modal
-          title={editing === 'new' ? 'Add a webhook endpoint' : 'Edit endpoint'}
-          sub="Postey signs and POSTs the selected events to it."
+        <EndpointDialog
+          hook={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
-        >
-          <form onSubmit={submit} className="mt-4 space-y-4">
-            <Field label="Endpoint URL">
-              <Input
-                autoFocus
-                type="url"
-                required
-                className="font-mono text-[13px]"
-                placeholder="https://api.yourapp.com/postey"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </Field>
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-soft">
-                  Events
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setEvents(events.length === ALL_EVENTS.length ? [] : [...ALL_EVENTS])
-                  }
-                  className="text-[11px] font-bold text-ink-soft underline decoration-line underline-offset-2 hover:text-ink"
-                >
-                  {events.length === ALL_EVENTS.length ? 'Clear all' : 'Select all'}
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {ALL_EVENTS.map((ev) => {
-                  const on = events.includes(ev);
-                  return (
-                    <button
-                      key={ev}
-                      type="button"
-                      onClick={() =>
-                        setEvents((list) => (on ? list.filter((x) => x !== ev) : [...list, ev]))
-                      }
-                      className={`flex items-center gap-2.5 rounded-[10px] border px-3 py-2 text-left font-mono text-xs transition ${
-                        on
-                          ? 'border-accent bg-accent-soft font-semibold text-accent-deep'
-                          : 'border-line bg-card text-ink-soft hover:text-ink'
-                      }`}
-                    >
-                      <span
-                        className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded border ${
-                          on ? 'border-accent bg-accent text-white' : 'border-line'
-                        }`}
-                      >
-                        {on && <Check className="h-2.5 w-2.5" />}
-                      </span>
-                      {ev}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-            {editing === 'new' && (
-              <p className="text-xs leading-relaxed text-ink-soft">
-                A signing secret is generated on create and shown in the endpoint's details - verify
-                the <code className="font-mono text-[11px]">Postey-Signature-V2</code> header with
-                it.
-              </p>
-            )}
-            <ErrorNote error={save.error} />
-            <div className="flex justify-end gap-2 pt-1">
-              <Button variant="ghost" type="button" onClick={() => setEditing(null)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={save.isPending || !url || !events.length}>
-                {editing === 'new' ? 'Add endpoint' : 'Save changes'}
-              </Button>
-            </div>
-          </form>
-        </Modal>
+          onSaved={(createdId) => {
+            // A new endpoint opens right away: its signing secret is there.
+            if (createdId) setOpenId(createdId);
+            setEditing(null);
+            refresh();
+          }}
+        />
       )}
-
       {deleting && (
-        <ConfirmDialog
+        <Confirm
           title="Delete this endpoint?"
-          sub="This cannot be undone."
+          sub="This can’t be undone."
           confirmLabel="Delete endpoint"
           busy={remove.isPending}
           onConfirm={() => remove.mutate(deleting.id)}
           onCancel={() => setDeleting(null)}
         >
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 rounded-[10px] border border-line-soft bg-paper px-3.5 py-3 text-xs">
-            <dt className="text-ink-soft">Endpoint</dt>
-            <dd className="m-0 break-all font-mono text-[11.5px]">{deleting.url}</dd>
-            <dt className="text-ink-soft">Events</dt>
-            <dd className="m-0">{eventsOf(deleting).length} subscribed</dd>
-            <dt className="text-ink-soft">Added</dt>
-            <dd className="m-0">{fmtTime(deleting.created_at)}</dd>
-          </dl>
-          <p className="mt-3 text-[12.5px] leading-relaxed text-ink-soft">
-            Event delivery to this URL stops immediately and its delivery log is removed.
-            {deleting.enabled ? (
+          <KV
+            rows={[
+              ['Address', <Mono>{deleting.url}</Mono>],
+              ['Events', eventsOf(deleting).length],
+              ['Added', fmtTime(deleting.created_at)],
+            ]}
+          />
+          <p>
+            Postey stops calling it and its history is removed.
+            {Boolean(deleting.enabled) && (
               <>
                 {' '}
-                If you just want to pause it,{' '}
-                <button
-                  type="button"
+                To pause it and keep both,{' '}
+                <TextButton
                   onClick={() => {
                     toggle.mutate(deleting);
                     setDeleting(null);
                   }}
-                  className="font-semibold text-ink underline decoration-line underline-offset-2 hover:decoration-ink"
                 >
-                  disable it instead
-                </button>{' '}
-                - the secret and history stay.
+                  turn it off instead
+                </TextButton>
+                .
               </>
-            ) : null}
+            )}
           </p>
           <ErrorNote error={remove.error} />
-        </ConfirmDialog>
+        </Confirm>
       )}
-    </div>
+    </Page>
   );
 }

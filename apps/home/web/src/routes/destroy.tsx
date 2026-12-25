@@ -2,18 +2,24 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { usePageTitle } from '../site/chrome';
 import { usePhaseEvents } from '../site/track';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { Check, Loader2 } from 'lucide-react';
+import { ArrowRight, Check, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   BackButton,
   Card,
-  CardTitle,
+  Centered,
   ConnectSection,
-  currentStepLabel,
+  currentStep,
   DangerButton,
   DESTROY_PLAN,
   ErrorBox,
+  Note,
+  PhaseTitle,
+  PrimaryButton,
   readSse,
+  seconds,
   SplitShell,
+  TextField,
+  TwoLists,
   useConnect,
   useRunPoller,
   WizardRail,
@@ -37,11 +43,8 @@ const PHASE_INDEX: Record<Phase, number> = {
   connect: 0,
   confirm: 1,
   destroying: 2,
-  done: 2,
+  done: 3,
 };
-
-const inputClass =
-  'h-11 w-full rounded-2xl border-none bg-white px-4 text-[13.5px] text-ink shadow-[inset_0_0_0_1px_#d8d1c8] transition-shadow placeholder:text-ink-soft/50 focus:shadow-[inset_0_0_0_1.5px_#dc2626] focus:outline-none';
 
 function DestroyWizard(): ReactElement {
   usePageTitle('Remove an instance');
@@ -50,7 +53,11 @@ function DestroyWizard(): ReactElement {
   const connect = useConnect('destroy', sessionId);
 
   const [phase, setPhase] = useState<Phase>('loading');
-  usePhaseEvents(phase, { confirm: 'destroy_started', destroying: 'destroy_launched', done: 'destroy_succeeded' });
+  usePhaseEvents(phase, {
+    confirm: 'destroy_started',
+    destroying: 'destroy_launched',
+    done: 'destroy_succeeded',
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [state, setState] = useState<ResumeState | null>(null);
@@ -66,18 +73,20 @@ function DestroyWizard(): ReactElement {
     if (s.running === 'destroy') return;
     stop();
     if (s.status === 'destroyed') setPhase('done');
-    else
-      setError(
-        s.error ?? "The teardown stopped before finishing. Run it again - it's safe to repeat."
-      );
+    else setError(s.error ?? 'It stopped before it finished. Run it again; it’s safe to repeat.');
   });
 
   useEffect(() => {
     if (connect.oauthError) setError(connect.oauthError);
   }, [connect.oauthError]);
 
+  // Verified: on to the confirmation.
+  // Only once per verified account, so Back can return to the connect step.
+  const advanced = useRef(false);
   useEffect(() => {
-    if (phase !== 'connect' || connect.tokenStatus !== 'ok') return;
+    if (connect.tokenStatus !== 'ok') advanced.current = false;
+    if (phase !== 'connect' || connect.tokenStatus !== 'ok' || advanced.current) return;
+    advanced.current = true;
     const owning = connect.installs.find((i) => i.instance_name === state?.instanceName);
     if (owning) connect.setAccountId(owning.account_id);
     setPhase('confirm');
@@ -108,7 +117,7 @@ function DestroyWizard(): ReactElement {
         }
         setPhase(s.status === 'destroyed' ? 'done' : 'connect');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'failed to load session');
+        setError(err instanceof Error ? err.message : 'Could not load this install.');
         setPhase('no-session');
       }
     })();
@@ -146,11 +155,11 @@ function DestroyWizard(): ReactElement {
       });
       if (res.status === 409) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(body?.error ?? 'This instance is busy - try again in a moment.');
+        throw new Error(body?.error ?? 'This install is busy. Try again in a moment.');
       }
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(body?.error ?? `destroy failed (${res.status})`);
+        throw new Error(body?.error ?? `Removing Postey could not start (${res.status}).`);
       }
       const terminal = await readSse(res, (payload) => {
         if (payload.type === 'step') setSteps((prev) => [...prev, payload as unknown as StepEvent]);
@@ -167,7 +176,7 @@ function DestroyWizard(): ReactElement {
       // Stream ended without done/error: follow the teardown until it ends.
       if (!terminal) poller.start();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'destroy failed');
+      setError(err instanceof Error ? err.message : 'Removing Postey failed.');
     } finally {
       setBusy(false);
     }
@@ -180,42 +189,34 @@ function DestroyWizard(): ReactElement {
       : state.sendingDomain.zoneName
     : undefined;
 
+  const now = currentStep(steps, DESTROY_PLAN);
+
   const rail = (
     <WizardRail
       name={name}
       sub={domain}
-      meta={
-        <span className="inline-flex items-center gap-1.5 font-mono text-[12px]">
-          {state?.deployedVersion && (
-            <span className="rounded-md bg-paper-deep px-2 py-0.5 text-ink-soft">
-              v{state.deployedVersion}
-            </span>
-          )}
-          <span className="rounded-full bg-red-100 px-2 py-0.5 font-sans text-[10px] font-semibold text-red-700">
-            no undo
-          </span>
-        </span>
-      }
-      planLabel="Teardown plan"
+      meta={state?.deployedVersion ? `v${state.deployedVersion}` : undefined}
       plan={DESTROY_PLAN}
       steps={steps}
       running={phase === 'destroying'}
       finished={phase === 'done'}
       elapsed={elapsed}
-      danger
     />
   );
 
   return (
     <WizardShell
       title="Destroy Postey"
-      subtitle="Removes the instance from your Cloudflare account - no undo"
-      progress={{ current: PHASE_INDEX[phase], total: 3 }}
-      danger
+      subtitle="Removes it from your Cloudflare account. There’s no undo."
+      progress={
+        phase === 'loading' || phase === 'no-session'
+          ? undefined
+          : { current: PHASE_INDEX[phase], total: 4 }
+      }
     >
       {phase === 'loading' && (
         <Card>
-          <p className="text-[13px] text-ink-soft">Loading session…</p>
+          <p className="text-mute">Loading…</p>
         </Card>
       )}
 
@@ -225,157 +226,159 @@ function DestroyWizard(): ReactElement {
             <BackButton onClick={() => void navigate({ to: '/' })} label="Back to postey.app" />
           }
         >
-          <CardTitle title="No instance session" />
+          <PhaseTitle title="Open this page from your setup link" />
           {error && <ErrorBox>{error}</ErrorBox>}
-          <p className="text-[13px] leading-relaxed text-ink-soft">
-            Open this page from your instance link - the same id as your deploy URL:{' '}
-            <code className="font-mono text-[12px]">/destroy?instance=&lt;id&gt;</code>.
+          <p className="text-mute">
+            You got the link when Postey was set up. Use the same id here:{' '}
+            <code className="font-mono text-[14px] text-ink">/destroy?instance=&lt;id&gt;</code>.
           </p>
         </Card>
       )}
 
       {phase === 'connect' && (
-        <SplitShell rail={rail}>
-          <div className="my-auto">
-            <h2 className="text-[17px] font-semibold tracking-tight text-ink">
-              Destroy &ldquo;{name}&rdquo;
-            </h2>
-            <p className="mb-5 mt-1 text-[13px] leading-relaxed text-ink-soft">
-              Connect the account that owns this instance. You'll confirm on the next screen before
-              anything is touched.
-            </p>
-            {error && <ErrorBox>{error}</ErrorBox>}
-            <ConnectSection connect={connect} />
-          </div>
+        <SplitShell
+          rail={rail}
+          footer={
+            <PrimaryButton
+              onClick={() => {
+                setError('');
+                setPhase('confirm');
+              }}
+              disabled={connect.tokenStatus !== 'ok'}
+            >
+              Continue
+              <ArrowRight />
+            </PrimaryButton>
+          }
+        >
+          <PhaseTitle
+            title="Connect the account that has this Postey"
+            sub="You confirm on the next page before anything is deleted."
+          />
+          {error && <ErrorBox>{error}</ErrorBox>}
+          <ConnectSection connect={connect} />
         </SplitShell>
       )}
 
       {phase === 'confirm' && (
-        <SplitShell rail={rail}>
-          <h2 className="text-[17px] font-semibold tracking-tight text-ink">
-            This deletes your email history
-          </h2>
-          <p className="mb-4 mt-1 text-[13px] leading-relaxed text-ink-soft">
-            Read what goes before typing the name.
-          </p>
+        <SplitShell
+          rail={rail}
+          footer={
+            <>
+              <BackButton onClick={() => setPhase('connect')} />
+              <DangerButton
+                onClick={() => void runDestroy()}
+                busy={busy}
+                disabled={!connect.accountId || confirmName !== name}
+              >
+                Destroy for good
+              </DangerButton>
+            </>
+          }
+        >
+          <PhaseTitle
+            title="This deletes your email"
+            sub="Read what goes before you type the name."
+          />
           {error && <ErrorBox>{error}</ErrorBox>}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="rounded-2xl bg-red-50 p-4 ring-1 ring-red-100">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-red-800">
-                Deleted permanently
-              </p>
-              <ul className="mt-2.5 space-y-1.5 text-[12.5px] leading-relaxed text-red-900/80">
-                <li>· 3 workers (send, dashboard, inbound)</li>
-                <li>· queues + the delivery-event subscription</li>
-                <li>· D1 database - email log, templates, keys, suppressions</li>
-                <li>· R2 bucket - stored email bodies</li>
-              </ul>
-            </div>
-            <div className="rounded-2xl bg-paper p-4">
-              <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-soft">
-                Left untouched
-              </p>
-              <ul className="mt-2.5 space-y-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-                <li>· Your domain and its DNS records</li>
-                <li>· Email Sending onboarding on the zone</li>
-                <li>· Your Workers plan and billing</li>
-                <li>· Everything else in your account</li>
-              </ul>
-            </div>
-          </div>
-          <div className="mt-5">
-            <label
-              htmlFor="confirm-name"
-              className="mb-1.5 block text-[12.5px] font-semibold text-ink"
-            >
-              Type <code className="font-mono">{name}</code> to confirm
-            </label>
-            <input
+          <TwoLists
+            lists={[
+              {
+                icon: Trash2,
+                title: 'Deleted for good',
+                items: [
+                  'The three Workers',
+                  'The queues and delivery updates',
+                  'The database: email log, templates, keys and suppressions',
+                  'The bucket: email text and files',
+                ],
+              },
+              {
+                icon: ShieldCheck,
+                title: 'Stays',
+                items: [
+                  'Your domain and its DNS records',
+                  'Cloudflare’s Email Sending setup on the domain',
+                  'Your Cloudflare plan and billing',
+                  'Everything else in the account',
+                ],
+              },
+            ]}
+          />
+          <div className="mt-7">
+            <TextField
               id="confirm-name"
+              label={
+                <>
+                  Type <span className="font-mono">{name}</span> to confirm
+                </>
+              }
               value={confirmName}
               onChange={(e) => setConfirmName(e.target.value)}
               placeholder={name}
-              autoComplete="off"
-              className={inputClass}
             />
-          </div>
-          <div className="mt-auto flex items-center justify-end gap-3 pt-6">
-            <BackButton onClick={() => setPhase('connect')} />
-            <DangerButton
-              onClick={() => void runDestroy()}
-              busy={busy}
-              disabled={!connect.accountId || confirmName !== name}
-            >
-              Destroy forever
-            </DangerButton>
           </div>
         </SplitShell>
       )}
 
-      {(phase === 'destroying' || phase === 'done') && (
-        <SplitShell rail={rail}>
-          <div className="my-auto">
-            {phase === 'destroying' ? (
-              error ? (
-                <>
-                  <ErrorBox>{error}</ErrorBox>
-                  <DangerButton onClick={() => void runDestroy()} busy={busy}>
-                    Retry teardown
-                  </DangerButton>
-                </>
-              ) : (
-                <>
-                  <Loader2 className="h-9 w-9 animate-spin text-red-600" />
-                  <h2 className="mt-4 text-[17px] font-semibold tracking-tight text-ink">
-                    {currentStepLabel(steps)}…
-                  </h2>
-                  <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-                    {elapsed}s elapsed · keep this tab open until it finishes.
-                  </p>
-                </>
-              )
+      {phase === 'destroying' && error && (
+        <SplitShell
+          rail={rail}
+          footer={
+            connect.tokenStatus === 'ok' ? (
+              <DangerButton
+                onClick={() => void runDestroy()}
+                busy={busy}
+                disabled={confirmName !== name}
+              >
+                Try again
+              </DangerButton>
             ) : (
-              <>
-                <div className="flex items-center gap-3.5">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100">
-                    <Check className="h-5 w-5 text-emerald-700" strokeWidth={2.6} />
-                  </span>
-                  <div>
-                    <h2 className="text-[17.5px] font-semibold tracking-tight text-ink">
-                      Instance destroyed
-                    </h2>
-                    <p className="mt-0.5 text-[12px] text-ink-soft">
-                      Your domain, DNS, and the rest of your Cloudflare account are untouched.
-                    </p>
-                  </div>
-                </div>
-                {retained && (
-                  <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-[12.5px] leading-relaxed text-amber-900 ring-1 ring-amber-200">
-                    One thing needs your attention: the bucket{' '}
-                    <code className="font-mono font-medium">{retained.bucket}</code> was kept -{' '}
-                    {retained.reason} It keeps costing R2 storage until you remove it in the
-                    Cloudflare dashboard (R2 → {retained.bucket} → Settings → Delete).
-                  </p>
-                )}
-                <p className="mt-5 text-[13px] text-ink-soft">
-                  Changed your mind?{' '}
-                  <a
-                    href="/deploy"
-                    className="font-semibold text-accent underline decoration-accent/40 underline-offset-2"
-                  >
-                    Deploy a fresh instance
-                  </a>{' '}
-                  any time.
-                </p>
-                <div className="mt-6">
-                  <BackButton
-                    onClick={() => void navigate({ to: '/' })}
-                    label="Back to postey.app"
-                  />
-                </div>
-              </>
-            )}
-          </div>
+              <PrimaryButton onClick={() => setPhase('connect')}>
+                Connect and try again
+              </PrimaryButton>
+            )
+          }
+        >
+          <PhaseTitle
+            title="It stopped before everything was deleted"
+            sub="Trying again carries on from here."
+          />
+          <ErrorBox>{error}</ErrorBox>
+        </SplitShell>
+      )}
+
+      {phase === 'destroying' && !error && (
+        <SplitShell rail={rail}>
+          <Centered icon={Trash2} title={`${now.label}…`} busy>
+            {now.detail && <p className="mb-2">{now.detail}</p>}
+            <p>{seconds(elapsed)} so far. Keep this tab open until it finishes.</p>
+          </Centered>
+        </SplitShell>
+      )}
+
+      {phase === 'done' && (
+        <SplitShell
+          rail={rail}
+          footer={
+            <>
+              <BackButton onClick={() => void navigate({ to: '/' })} label="Back to postey.app" />
+              <a href="/deploy" className="btn">
+                Set up a new one
+              </a>
+            </>
+          }
+        >
+          <Centered icon={Check} title="Postey is gone">
+            <p>Your domain, DNS and the rest of your Cloudflare account weren’t touched.</p>
+          </Centered>
+          {retained && (
+            <Note tone="warn">
+              The bucket <b className="font-mono text-[14px]">{retained.bucket}</b> was kept.{' '}
+              {retained.reason.replace(/\.?$/, '.')} It costs storage until you delete it in the
+              Cloudflare dashboard: R2, {retained.bucket}, Settings, Delete.
+            </Note>
+          )}
         </SplitShell>
       )}
     </WizardShell>

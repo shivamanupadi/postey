@@ -395,6 +395,16 @@ export async function claim(
   if (await isClaimed(c.env)) {
     return { ok: false, error: 'This instance is already claimed. Sign in instead', status: 409 };
   }
+  /* The wizard sets the code moments after this worker goes live. Until it
+   * is there, nobody can claim: otherwise a stranger who finds the address
+   * in that window would own the instance. */
+  if (!c.env.CLAIM_TOKEN && c.env.ENVIRONMENT !== 'development') {
+    return {
+      ok: false,
+      error: 'This instance is still being set up. Try again in a minute.',
+      status: 403,
+    };
+  }
   if (c.env.CLAIM_TOKEN && !timingSafeEqual(input.code ?? '', c.env.CLAIM_TOKEN)) {
     return { ok: false, error: 'Invalid claim code', status: 403 };
   }

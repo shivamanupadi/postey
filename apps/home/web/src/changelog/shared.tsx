@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 
 /**
  * Release notes as published by installer/upload-release.mjs from
@@ -16,10 +16,10 @@ export const SECTION_ORDER: {
   label: string;
   tone: string;
 }[] = [
-  { key: 'breaking', label: 'Breaking', tone: 'bg-bad-soft text-bad' },
-  { key: 'added', label: 'Added', tone: 'bg-ok-soft text-ok' },
-  { key: 'changed', label: 'Changed', tone: 'bg-paper-deep text-ink' },
-  { key: 'fixed', label: 'Fixed', tone: 'bg-accent-soft text-accent-deep' },
+  { key: 'breaking', label: 'Breaking', tone: 'bad' },
+  { key: 'added', label: 'Added', tone: 'ok' },
+  { key: 'changed', label: 'Changed', tone: '' },
+  { key: 'fixed', label: 'Fixed', tone: 'p' },
 ];
 
 /** Fetches the published changelog once; `null` while loading, `[]` when none is published.
@@ -81,7 +81,7 @@ export function Bullet({ text }: { text: string }): ReactElement {
         part.startsWith('`') && part.endsWith('`') ? (
           <code
             key={i}
-            className="rounded bg-paper-deep px-1 py-0.5 font-mono text-[11.5px] text-ink"
+            className="rounded-md bg-well px-1.5 py-0.5 font-mono text-[0.88em] text-ink [overflow-wrap:anywhere]"
           >
             {part.slice(1, -1)}
           </code>
@@ -93,47 +93,37 @@ export function Bullet({ text }: { text: string }): ReactElement {
   );
 }
 
-/** One version's notes: version + date line, then a labeled row per section. */
-export function ReleaseNotes({
-  entry,
-  heading,
-}: {
-  entry: ReleaseEntry;
-  heading?: ReactNode;
-}): ReactElement {
+/** What changed in one version: a labelled list per section. */
+export function ReleaseSections({ entry }: { entry: ReleaseEntry }): ReactElement {
   return (
-    <article id={`v${entry.version}`}>
-      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        {heading ?? (
-          <h3 className="font-mono text-[14px] font-semibold tracking-tight text-ink">
-            v{entry.version}
-          </h3>
-        )}
-        <time dateTime={entry.date} className="text-[12px] text-ink-soft">
+    <div className="grid gap-5">
+      {SECTION_ORDER.filter((s) => entry.sections[s.key]?.length).map((s) => (
+        <div key={s.key}>
+          <span className={`tag ${s.tone}`}>{s.label}</span>
+          <ul className="mt-3 grid list-disc gap-2 pl-5 leading-relaxed text-mute marker:text-edge">
+            {entry.sections[s.key].map((b, i) => (
+              <li key={i}>
+                <Bullet text={b} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** One version's notes, for the update wizard. */
+export function ReleaseNotes({ entry }: { entry: ReleaseEntry }): ReactElement {
+  return (
+    <article className="text-[15px]">
+      <p className="mb-3 flex items-baseline gap-3">
+        <b>v{entry.version}</b>
+        <time dateTime={entry.date} className="text-mute">
           {formatDate(entry.date)}
         </time>
-      </div>
-      <div className="mt-3 space-y-3">
-        {SECTION_ORDER.filter((s) => entry.sections[s.key]?.length).map((s) => (
-          <div key={s.key} className="flex gap-3">
-            <span
-              className={`mt-0.5 h-fit shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] ${s.tone}`}
-            >
-              {s.label}
-            </span>
-            <ul className="min-w-0 flex-1 space-y-1.5 text-[13px] leading-relaxed text-ink-soft">
-              {entry.sections[s.key].map((b, i) => (
-                <li key={i} className="flex gap-2">
-                  <span aria-hidden className="mt-[9px] h-1 w-1 shrink-0 rounded-full bg-line" />
-                  <span>
-                    <Bullet text={b} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </div>
+      </p>
+      <ReleaseSections entry={entry} />
     </article>
   );
 }

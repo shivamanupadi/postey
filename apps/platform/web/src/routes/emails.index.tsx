@@ -1,11 +1,25 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
+import { ChevronRight, List } from 'lucide-react';
 import { api, fmtTime, fmtWhen } from '@/lib/api';
-import { EmptyState } from '@/lib/kit';
-import { Sticker } from '@/lib/stickers';
-import { Badge, Dropdown, Empty, FilterChip, PageHeader, Table } from '@/lib/ui';
+import {
+  Button,
+  Chip,
+  Dropdown,
+  Empty,
+  Mono,
+  Page,
+  PageHead,
+  SearchInput,
+  StatusTag,
+  Table,
+  TableSkeleton,
+  Tag,
+  TextButton,
+  buttonLook,
+  statusWord,
+} from '@/lib/ui';
 
 /* Every filter lives in the URL, so opening an email and pressing Back
  * returns to the same filtered log, and a filtered view can be shared. The
@@ -91,10 +105,6 @@ const STATUS_ORDER = [
 ];
 
 const PAGE_SIZE = 50;
-
-/** A link styled as the primary button. */
-const primaryPill =
-  'inline-flex h-[38px] items-center rounded-full bg-accent-deep px-4 text-[13px] font-semibold text-white transition-colors hover:bg-[#d02c4b]';
 
 /** Raw fetch that keeps the cursor - api.get unwraps `.data` and would lose it. */
 const fetchMessages = (params: URLSearchParams): Promise<MessagePage> =>
@@ -192,27 +202,31 @@ function EmailsPage(): ReactElement {
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <PageHeader title="Emails" sub="Every send with its status and delivery timeline." />
+    <Page>
+      <PageHead
+        title="Email log"
+        sub="Every email this instance has sent, from people and from apps."
+      />
 
-      {/* filter toolbar */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-soft/60" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search subject, recipient, or sender…"
-            className="h-[38px] w-full rounded-full border border-line bg-card pl-9 pr-3.5 text-sm text-ink outline-none transition placeholder:text-ink-soft/45 focus:border-accent focus:ring-2 focus:ring-accent/15"
-          />
-        </div>
-        <Dropdown value={dateKey} options={DATE_OPTIONS} onChange={(v) => setSearch({ date: v })} />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SearchInput
+          value={q}
+          onChange={setQ}
+          placeholder="Search subject or person"
+          className="min-w-[220px] flex-1"
+        />
+        <Dropdown
+          label="Dates"
+          value={dateKey}
+          options={DATE_OPTIONS}
+          onChange={(v) => setSearch({ date: v })}
+        />
         <Dropdown
           label="Domain"
           value={domainId}
           onChange={(v) => setSearch({ domain: v })}
           options={[
-            { value: '', label: 'All' },
+            { value: '', label: 'All domains' },
             ...(domains.data ?? []).map((d) => ({ value: d.id, label: d.name })),
           ]}
         />
@@ -221,151 +235,128 @@ function EmailsPage(): ReactElement {
           value={templateId}
           onChange={(v) => setSearch({ template: v })}
           options={[
-            { value: '', label: 'All' },
+            { value: '', label: 'Any template' },
             ...(templates.data ?? []).map((t) => ({ value: t.id, label: t.slug })),
           ]}
         />
       </div>
-
-      {/* status chips */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <StatusChip
-          label="All"
-          count={total}
-          active={status === ''}
-          onClick={() => setStatus('')}
-        />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <Chip active={status === ''} onClick={() => setStatus('')} label="All" count={total} />
         {chipStatuses.map((s) => (
-          <StatusChip
+          <Chip
             key={s}
-            label={s}
-            count={counts.data?.[s] ?? 0}
             active={status === s}
             onClick={() => setStatus(s)}
+            label={statusWord(s)}
+            count={counts.data?.[s] ?? 0}
           />
         ))}
         {filtersActive && (
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="ml-auto h-[30px] rounded-full px-3 text-[12.5px] font-semibold text-accent-deep transition hover:bg-accent-soft"
-          >
+          <TextButton className="ml-auto text-sm" onClick={resetFilters}>
             Reset filters
-          </button>
+          </TextButton>
         )}
       </div>
 
       {rows.length > 0 ? (
         <Table
-          head={['Recipient', 'Subject', 'Sent by', 'Status', 'Sent']}
+          head={['Status', 'To', 'Subject', 'Sent by', 'When', '']}
           foot={
             <>
-              <span className="tabular-nums">
-                Showing {rows.length}
-                {status ? ` ${status}` : ''}
-              </span>
+              <span className="tabular-nums">Showing {rows.length}, newest first</span>
               {messages.hasNextPage ? (
-                <button
-                  type="button"
+                <Button
+                  variant="plain"
+                  size="sm"
                   onClick={() => void messages.fetchNextPage()}
                   disabled={messages.isFetchingNextPage}
-                  className="h-8 rounded-full border border-line px-3.5 text-[12.5px] font-semibold text-ink transition hover:bg-paper disabled:opacity-50"
                 >
                   {messages.isFetchingNextPage ? 'Loading…' : `Load ${PAGE_SIZE} more`}
-                </button>
+                </Button>
               ) : (
-                <span>End of results</span>
+                <span>That’s all of them</span>
               )}
-              <span>Newest first</span>
             </>
           }
         >
           {rows.map((m) => (
-            <tr key={m.id} className="transition hover:bg-paper/60">
-              <td className="px-4 py-2.5">
+            <tr
+              key={m.id}
+              data-click=""
+              onClick={(e) => {
+                // The link in the row handles its own clicks (and ⌘-clicks).
+                if ((e.target as Element).closest('a')) return;
+                void navigate({ to: '/emails/$id', params: { id: m.id } });
+              }}
+            >
+              <td>
+                <StatusTag status={m.status} />
+                {m.error_code && (
+                  <Mono className="mt-1.5 block !text-xs font-normal text-bad">{m.error_code}</Mono>
+                )}
+              </td>
+              <td>
+                <Mono className="block max-w-[250px] truncate">
+                  {(JSON.parse(m.to_json) as string[])[0]}
+                </Mono>
+                {m.recipient_count > 1 && (
+                  <span className="text-sm text-mute">and {m.recipient_count - 1} more</span>
+                )}
+              </td>
+              <td>
+                <span className="block max-w-[240px] truncate">{m.subject}</span>
+              </td>
+              <td>
+                <span className="flex items-center gap-2">
+                  <span className="max-w-[180px] truncate">{m.sent_by ?? 'API'}</span>
+                  {templateSlug(m.template_id) && <Tag>{templateSlug(m.template_id)}</Tag>}
+                </span>
+              </td>
+              <td title={fmtTime(m.created_at)}>{fmtWhen(m.created_at)}</td>
+              <td className="!text-right">
                 <Link
                   to="/emails/$id"
                   params={{ id: m.id }}
-                  className="font-medium hover:text-accent-deep"
+                  aria-label={`Open ${m.subject}`}
+                  {...buttonLook({ variant: 'plain', size: 'sm' })}
                 >
-                  {(JSON.parse(m.to_json) as string[])[0]}
-                  {m.recipient_count > 1 ? ` +${m.recipient_count - 1}` : ''}
+                  Open
+                  <ChevronRight className="-mr-1.5" />
                 </Link>
-                <p className="mt-0.5 font-mono text-[11px] text-ink-soft">{m.id}</p>
-              </td>
-              <td className="max-w-[260px] truncate px-4 py-2.5 text-ink-soft">{m.subject}</td>
-              <td className="max-w-[200px] px-4 py-2.5">
-                {m.sent_by ? (
-                  <span className="block truncate text-xs text-ink">{m.sent_by}</span>
-                ) : (
-                  <span className="block text-xs text-ink-soft">API</span>
-                )}
-                {templateSlug(m.template_id) && (
-                  <span className="mt-1 inline-block rounded-md bg-paper-deep px-1.5 py-px font-mono text-[11px] text-ink-soft">
-                    {templateSlug(m.template_id)}
-                  </span>
-                )}
-              </td>
-              <td className="px-4 py-2.5">
-                <Badge status={m.status} />
-                {m.error_code && (
-                  <p className="mt-1 font-mono text-[10.5px] text-bad">{m.error_code}</p>
-                )}
-              </td>
-              <td className="whitespace-nowrap px-4 py-2.5 text-[13px] text-ink-soft">
-                <span title={fmtTime(m.created_at)}>{fmtWhen(m.created_at)}</span>
               </td>
             </tr>
           ))}
         </Table>
+      ) : messages.isLoading ? (
+        <TableSkeleton rows={6} />
+      ) : messages.error ? (
+        <Empty error={messages.error} onRetry={() => void messages.refetch()} />
+      ) : filtersActive ? (
+        <Empty
+          icon={<List />}
+          title="No emails match"
+          action={
+            <Button variant="plain" onClick={resetFilters}>
+              Reset filters
+            </Button>
+          }
+        >
+          Try a wider date range, another filter, or clear the search.
+        </Empty>
       ) : (
-        <>
-          {messages.error || messages.isLoading ? (
-            <Empty error={messages.error} onRetry={() => void messages.refetch()}>
-              Loading…
-            </Empty>
-          ) : filtersActive ? (
-            <EmptyState title="No emails match these filters" className="py-10">
-              Try a wider date range, or reset the filters.
-            </EmptyState>
-          ) : (
-            <EmptyState
-              icon={<Sticker name="emails" className="h-8 w-8" />}
-              title="No emails in the last 30 days"
-              action={
-                <Link to="/keys" className={primaryPill}>
-                  Create an API key
-                </Link>
-              }
-              className="py-14"
-            >
-              Every email your apps send shows up here with its status and delivery timeline. The
-              API keys page has copy-paste snippets to send the first one.
-            </EmptyState>
-          )}
-        </>
+        <Empty
+          icon={<List />}
+          title="No emails in the last 30 days"
+          action={
+            <Link to="/keys" {...buttonLook()}>
+              Create an API key
+            </Link>
+          }
+        >
+          Every email you or your apps send is listed here. The API keys page has code to send the
+          first one.
+        </Empty>
       )}
-    </div>
-  );
-}
-
-function StatusChip({
-  label,
-  count,
-  active,
-  onClick,
-}: {
-  label: string;
-  count: number;
-  active: boolean;
-  onClick: () => void;
-}): ReactElement {
-  return (
-    <FilterChip
-      active={active}
-      onClick={onClick}
-      label={label.charAt(0).toUpperCase() + label.slice(1)}
-      count={count}
-    />
+    </Page>
   );
 }

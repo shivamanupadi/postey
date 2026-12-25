@@ -28,6 +28,16 @@ const TABLES = [
   'inbox_access',
   'user_tokens',
   'settings',
+  // The mailbox. Search is not here: it is rebuilt from the mail itself.
+  'mail_threads',
+  'mail_drafts',
+  'mail_uploads',
+  'mail_contacts',
+  'mail_filters',
+  'mail_blocks',
+  'mail_autoreply',
+  'mail_autoreply_sent',
+  'user_prefs',
 ] as const;
 
 /* Credentials never go into the backup: anyone who can read the bucket

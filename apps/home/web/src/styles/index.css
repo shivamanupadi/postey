@@ -1,125 +1,322 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/figtree/wght.css';
+@import '@fontsource-variable/jetbrains-mono/wght.css';
 
-/* OpenSEO-style warm-cream theme with a Neon Coral primary.
- * Neutrals are shared with the platform dashboard - keep in sync. */
-@theme {
-  --color-paper: #f5f1ec; /* page ground */
-  --color-paper-deep: #eee8de; /* alternating band */
-  --color-paper-deeper: #e3dccd; /* strongest band (testimonial-style) */
-  --color-ink: #111111;
-  --color-ink-deep: #221f1b; /* terminal / dark band */
-  --color-ink-soft: #64615c;
-  --color-line: #d8d1c8;
-  --color-line-soft: #e7e1d8;
-  --color-cream: #f2efe9; /* text on dark */
-  --color-accent: #ff4d6d; /* Neon Coral */
-  --color-accent-deep: #e63757;
-  --color-accent-soft: #ffe8ed;
-
-  --font-display: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+/* Arial, sized to Figtree's metrics, so text does not move when the font lands. */
+@font-face {
+  font-family: 'Figtree Fallback';
+  src: local('Arial');
+  size-adjust: 98.5%;
+  ascent-override: 96.4%;
+  descent-override: 25.4%;
+  line-gap-override: 0%;
 }
 
-html {
-  scroll-behavior: smooth;
+/* Melon on white. Colour is flat and only ever a background: text on it is ink. */
+:root {
+  color-scheme: light;
+  --p: #ff9a8a;
+  --on: #141416;
+  --onv: #fff;
+  --ink: #141416;
+  --card: #fff;
+  --mute: #66666d;
+  --paper: #fff;
+  --side: #f7f7f8;
+  --well: #f4f4f5;
+  --line: #e8e8eb;
+  --edge: #d5d5da;
+  --inv: #fff;
+  --ok: #17663f;
+  --okb: #e0f2e6;
+  --warn: #7a4d00;
+  --warnb: #fbedc9;
+  --bad: #b42318;
+  --badb: #fdeceb;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The wizards and the operator page follow the system; the website is white. */
+@media (prefers-color-scheme: dark) {
+  :root:has(.auto-dark) {
+    color-scheme: dark;
+    --ink: #f4f4f5;
+    --card: #1f1f22;
+    --mute: #a4a4ac;
+    --paper: #18181a;
+    --side: #111113;
+    --well: #252528;
+    --line: #2d2d31;
+    --edge: #4a4a51;
+    --inv: #141416;
+    --ok: #86dbaa;
+    --okb: #1a3527;
+    --warn: #f0c974;
+    --warnb: #392d14;
+    --bad: #ff9f95;
+    --badb: #43211e;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Figtree Variable', 'Figtree Fallback', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace;
+  --color-p: var(--p);
+  --color-ink: var(--ink);
+  --color-card: var(--card);
+  --color-mute: var(--mute);
+  --color-paper: var(--paper);
+  --color-side: var(--side);
+  --color-well: var(--well);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-ok: var(--ok);
+  --color-okb: var(--okb);
+  --color-warn: var(--warn);
+  --color-warnb: var(--warnb);
+  --color-bad: var(--bad);
+  --color-badb: var(--badb);
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 92px;
+    background: var(--paper);
+  }
+  body {
+    font-size: 16px;
+    line-height: 1.5;
+    color: var(--ink);
+    background: var(--paper);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+    letter-spacing: -0.045em;
+    line-height: 1.04;
+    text-wrap: balance;
+  }
+  b,
+  strong {
+    font-weight: 650;
+  }
+  code,
+  pre,
+  .font-mono {
+    font-variant-ligatures: none;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+  ::selection {
+    background: var(--p);
+    color: var(--on);
+  }
+}
+
+@layer components {
+  /* A panel in full Melon: everything inside is ink on Melon. */
+  .col {
+    --ink: var(--on);
+    --inv: var(--onv);
+    --card: var(--onv);
+    --mute: color-mix(in oklab, var(--on) 76%, var(--p));
+    --line: color-mix(in oklab, var(--on) 15%, var(--p));
+    --edge: color-mix(in oklab, var(--on) 34%, var(--p));
+    background: var(--p);
+    color: var(--on);
+  }
+  /* A panel in ink. */
+  .dk {
+    --ink: #f4f4f5;
+    --inv: #141416;
+    --card: #1f1f22;
+    --mute: #a9a9b1;
+    --well: #252528;
+    --line: #2d2d31;
+    --edge: #4a4a51;
+    --ok: #86dbaa;
+    --okb: #1a3527;
+    --warn: #f0c974;
+    --warnb: #392d14;
+    --bad: #ff9f95;
+    --badb: #43211e;
+    background: #141416;
+    color: var(--ink);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 20px;
+    border: 1px solid var(--edge);
+    border-radius: 22px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition:
+      background-color 0.15s,
+      transform 0.15s;
+  }
+  .btn:hover {
+    background: var(--well);
+  }
+  .btn:active {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  .btn svg {
+    width: 17px;
+    height: 17px;
+    flex: none;
+  }
+  .btn.p {
+    background: var(--p);
+    color: var(--on);
+    border-color: transparent;
+  }
+  .btn.p:hover {
+    background: color-mix(in oklab, var(--p) 90%, #141416);
+  }
+  .btn.d {
+    background: var(--ink);
+    color: var(--inv);
+    border-color: transparent;
+  }
+  .btn.d:hover {
+    background: color-mix(in oklab, var(--ink) 86%, var(--inv));
+  }
+  .btn.del {
+    background: #b42318;
+    color: #fff;
+    border-color: transparent;
+  }
+  .btn.del:hover {
+    background: #951b12;
+  }
+  .btn.quiet {
+    border-color: transparent;
+    background: none;
+  }
+  .btn.quiet:hover {
+    background: var(--well);
+  }
+  .btn.big {
+    height: 54px;
+    border-radius: 27px;
+    padding: 0 26px;
+    font-size: 17px;
+  }
+  .btn.sm {
+    height: 36px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .lnk {
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  .lnk:hover {
+    text-decoration-thickness: 2px;
+  }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border-radius: 99px;
+    padding: 2px 10px;
+    font-size: 13px;
+    font-weight: 600;
+    background: var(--well);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .tag.ok {
+    background: var(--okb);
+    color: var(--ok);
+  }
+  .tag.warn {
+    background: var(--warnb);
+    color: var(--warn);
+  }
+  .tag.bad {
+    background: var(--badb);
+    color: var(--bad);
+  }
+  .tag.p {
+    background: var(--p);
+    color: var(--on);
+  }
+  .code {
+    position: relative;
+    border-radius: 18px;
+    background: #141416;
+    color: #ececef;
+    font: 13px/1.7 var(--font-mono);
+  }
+  .auto-dark .code {
+    border: 1px solid var(--line);
+  }
+  .code pre {
+    overflow-x: auto;
+    padding: 20px 22px;
+    scrollbar-width: thin;
+    scrollbar-color: #4a4a51 transparent;
+  }
+
+  /* site chrome */
+  .site-nav a {
+    color: var(--mute);
+    font-size: 15px;
+    font-weight: 500;
+    transition: color 0.15s;
+  }
+  .site-nav a:hover,
+  .site-nav a[aria-current='page'] {
+    color: var(--ink);
+  }
+  .shell {
+    width: min(1320px, 100% - 2 * clamp(12px, 3vw, 40px));
+    margin-inline: auto;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.spin {
+  animation: spin 0.9s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
   }
-}
-
-body {
-  @apply bg-paper text-ink font-sans antialiased;
-}
-
-/* Big display headlines: Inter medium, tightly tracked (openseo treatment). */
-.display {
-  @apply font-medium tracking-[-0.028em];
-}
-
-/* ── Landing page motion ─────────────────────────────────────────────
- * Looping product animations (hero inbox, journey, agent terminal) and a
- * scroll-driven fade-up for sections. All of it switches off for
- * prefers-reduced-motion. */
-@keyframes mail-in {
-  0%, 8% { opacity: 0; transform: translateY(-14px); }
-  14% { opacity: 1; transform: none; background: var(--color-accent-soft); }
-  55% { background: var(--color-accent-soft); }
-  75%, 100% { opacity: 1; background: #fff; }
-}
-@keyframes badge-pop {
-  0%, 10% { transform: scale(0); }
-  16% { transform: scale(1.35); }
-  22%, 100% { transform: scale(1); }
-}
-@keyframes type-in {
-  0%, 30% { clip-path: inset(0 100% 0 0); }
-  62%, 100% { clip-path: inset(0 0 0 0); }
-}
-@keyframes show-late {
-  0%, 62% { opacity: 0; transform: translateY(6px); }
-  68%, 100% { opacity: 1; transform: none; }
-}
-@keyframes member-in {
-  0%, 4% { opacity: 0; transform: translateX(-10px); }
-  10%, 92% { opacity: 1; transform: none; }
-  100% { opacity: 0; }
-}
-@keyframes travel {
-  0%, 6% { left: 0%; }
-  22%, 30% { left: 33.3%; }
-  46%, 54% { left: 66.6%; }
-  70%, 100% { left: 100%; }
-}
-@keyframes step-lit {
-  0%, 100% { background: #fff; border-color: var(--color-line); }
-  8%, 30% { background: var(--color-accent-soft); border-color: var(--color-accent); }
-}
-@keyframes live-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(255, 77, 109, 0.55); }
-  70%, 100% { box-shadow: 0 0 0 12px rgba(255, 77, 109, 0); }
-}
-@keyframes float-y {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-8px); }
-}
-@keyframes fade-up {
-  from { opacity: 0; transform: translateY(28px); }
-  to { opacity: 1; transform: none; }
-}
-
-.anim-mail-in { animation: mail-in 10s infinite; }
-.anim-badge { animation: badge-pop 10s infinite; }
-.anim-type { animation: type-in 10s steps(40) infinite; }
-.anim-show-late { animation: show-late 10s infinite; }
-.anim-member { animation: member-in 9s ease-out infinite; }
-.anim-travel { animation: travel 8s ease-in-out infinite; }
-.anim-step { animation: step-lit 8s infinite; }
-.anim-pulse { animation: live-pulse 1.8s infinite; }
-.anim-float { animation: float-y 5s ease-in-out infinite; }
-
-.reveal { animation: fade-up 0.8s ease both; }
-@supports (animation-timeline: view()) {
-  .reveal {
-    animation: fade-up linear both;
-    animation-timeline: view();
-    animation-range: entry 0% cover 22%;
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
-}
-
-.lift { transition: transform 0.25s ease, box-shadow 0.25s ease; }
-.lift:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 18px 40px -24px rgba(30, 25, 18, 0.4);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .anim-mail-in, .anim-badge, .anim-type, .anim-show-late, .anim-member, .anim-travel, .anim-step,
-  .anim-pulse, .anim-float, .reveal {
-    animation: none !important;
-  }
-  .lift, .lift:hover { transition: none; transform: none; }
 }

@@ -1,25 +1,20 @@
 import { useEffect, useRef, type ReactElement } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Globe } from 'lucide-react';
 import { api, ApiError, fmtTime, fmtWhen } from '@/lib/api';
 import { useInstanceConfig } from '@/lib/instance';
-import { Sticker } from '@/lib/stickers';
-import { Skeleton } from '@/lib/ui';
+import { Button, Empty, Note, Page, PageHead, Seg, Skeleton, buttonLook } from '@/lib/ui';
 import { cloudflare } from '@/domains/cloudflare';
 import { DomainActions } from '@/domains/DomainActions';
 import { Mailboxes } from '@/domains/Mailboxes';
 import {
   placeOf,
   progressSignature,
-  receivingLane,
-  sendingLane,
   testInFlight,
   type AddressRow,
   type SetupDetail,
 } from '@/domains/model';
-import { Btn, EmptyState, PageHead, Tabs } from '@/lib/kit';
-import { Callout } from '@/domains/parts';
 import { Receiving } from '@/domains/Receiving';
 import { Sending } from '@/domains/Sending';
 import type { StepContext } from '@/domains/step-bodies';
@@ -33,12 +28,10 @@ import { buildSteps, progress } from '@/domains/steps';
 export type Tab = 'sending' | 'receiving' | 'mailboxes';
 export const TABS: readonly Tab[] = ['sending', 'receiving', 'mailboxes'];
 
-const BackLink = (): ReactElement => (
-  <Link
-    to="/domains"
-    className="inline-flex items-center gap-1.5 text-accent-deep transition hover:text-ink"
-  >
-    <ArrowLeft aria-hidden className="h-3 w-3" strokeWidth={2.4} /> Domains
+const back = (
+  <Link to="/domains" {...buttonLook({ variant: 'plain', size: 'sm' })}>
+    <ArrowLeft aria-hidden />
+    Domains
   </Link>
 );
 
@@ -139,35 +132,27 @@ export function DomainPage({
   if (!d || !detail.data) {
     const gone = detail.error instanceof ApiError && detail.error.status === 404;
     return (
-      <div className="mx-auto max-w-5xl space-y-7">
-        <PageHead eyebrow={<BackLink />} title={gone ? 'Domain not found' : 'Domain'} />
-        {detail.error ? (
-          <EmptyState
-            icon={<Sticker name="domains" className="h-8 w-8" />}
-            title={gone ? "This domain isn't here any more" : "Couldn't load this domain"}
+      <Page>
+        <div className="mb-4">{back}</div>
+        {gone ? (
+          <Empty
+            icon={<Globe />}
+            title="This domain isn’t here any more"
             action={
-              gone ? (
-                <Btn onClick={() => void navigate({ to: '/domains' })}>Back to Domains</Btn>
-              ) : (
-                <Btn variant="secondary" onClick={() => void detail.refetch()}>
-                  Try again
-                </Btn>
-              )
+              <Button onClick={() => void navigate({ to: '/domains' })}>Back to Domains</Button>
             }
           >
-            {gone
-              ? 'It may have been deleted. Your other domains are on the Domains page.'
-              : detail.error instanceof Error
-                ? detail.error.message
-                : 'Something went wrong.'}
-          </EmptyState>
+            It may have been deleted. Your other domains are on the Domains page.
+          </Empty>
+        ) : detail.error ? (
+          <Empty error={detail.error} onRetry={() => void detail.refetch()} />
         ) : (
-          <div aria-busy className="space-y-4">
-            <Skeleton className="h-40 w-full rounded-2xl" />
-            <Skeleton className="h-44 w-full rounded-2xl" />
+          <div aria-busy className="grid gap-3">
+            <Skeleton className="mb-4 h-11 w-3/5" />
+            <Skeleton className="h-64 !rounded-[22px]" />
           </div>
         )}
-      </div>
+      </Page>
     );
   }
 
@@ -197,73 +182,77 @@ export function DomainPage({
     void navigate({ to: '/domains/$id/$tab', params: { id, tab: next } });
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <Page>
       <PageHead
-        eyebrow={<BackLink />}
-        title={<span className="break-all">{d.name}</span>}
+        back={back}
+        title={d.name}
         sub={
           <>
-            {place.sub ? `Subdomain of ${place.zone}` : 'Zone apex'} ·{' '}
+            {place.sub ? `Subdomain of ${place.zone}` : 'Main domain'},{' '}
             <span title={fmtTime(d.created_at)}>added {fmtWhen(d.created_at)}</span>
             {left > 0 && (
-              <span className="font-medium text-[#8a5c00]">
-                {' '}
-                · {left} step{left === 1 ? '' : 's'} left in Cloudflare
-              </span>
+              <>
+                .{' '}
+                <b className="text-ink">
+                  {left} step{left === 1 ? '' : 's'} left in Cloudflare
+                </b>
+              </>
             )}
           </>
         }
         action={
           <DomainActions
             d={d}
-            onDone={(_id, status) => {
+            onDone={(status) => {
               if (status === 'deleted') void navigate({ to: '/domains' });
               else refresh();
             }}
           />
         }
-        tabs={
-          <Tabs
-            label={`${d.name} sections`}
-            value={tab}
-            onChange={setTab}
-            tabs={[
-              { value: 'sending', label: 'Sending', tone: sendingLane(d).tone },
-              { value: 'receiving', label: 'Receiving', tone: receivingLane(d).tone },
-              { value: 'mailboxes', label: 'Mailboxes', count: addresses.length },
-            ]}
-          />
-        }
       />
-
+      <div className="mb-3.5">
+        <Seg
+          label={`Parts of ${d.name}`}
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'sending', label: 'Sending' },
+            { value: 'receiving', label: 'Receiving' },
+            { value: 'mailboxes', label: 'Mailboxes', count: addresses.length },
+          ]}
+        />
+      </div>
       {zone && !zone.cloudflare_dns && d.status !== 'archived' && (
-        <Callout tone="alert">
-          {zone.zone} isn&apos;t on Cloudflare DNS. Email Service only works for domains whose DNS
-          is on Cloudflare, so none of the steps below can complete until the zone moves.
-        </Callout>
+        <Note tone="bad" className="mb-3">
+          {zone.zone} isn’t on Cloudflare DNS. Sending and receiving only work for domains whose DNS
+          is on Cloudflare, so the steps below can’t finish until it moves.
+        </Note>
       )}
-
-      {tab === 'sending' && <Sending d={d} steps={sendingSteps} ctx={ctx} onChanged={refresh} />}
-      {tab === 'receiving' && (
-        <Receiving
-          d={d}
-          zone={zone}
-          addresses={addresses}
-          steps={receivingSteps}
-          ctx={ctx}
-          switcher
-          onMailboxes={() => setTab('mailboxes')}
-          onChanged={refresh}
-        />
-      )}
-      {tab === 'mailboxes' && (
-        <Mailboxes
-          d={d}
-          addresses={addresses}
-          onSetUp={() => setTab('receiving')}
-          onChanged={refresh}
-        />
-      )}
-    </div>
+      <div key={tab} className="k-rise">
+        {tab === 'sending' && <Sending d={d} steps={sendingSteps} ctx={ctx} onChanged={refresh} />}
+        {tab === 'receiving' && (
+          <Receiving
+            d={d}
+            zone={zone}
+            addresses={addresses}
+            steps={receivingSteps}
+            ctx={ctx}
+            onMailboxes={() => setTab('mailboxes')}
+            onChanged={refresh}
+          />
+        )}
+        {tab === 'mailboxes' && (
+          <Mailboxes
+            d={d}
+            addresses={addresses}
+            loading={allAddresses.isLoading}
+            error={allAddresses.data ? null : allAddresses.error}
+            onRetry={() => void allAddresses.refetch()}
+            onSetUp={() => setTab('receiving')}
+            onChanged={refresh}
+          />
+        )}
+      </div>
+    </Page>
   );
 }

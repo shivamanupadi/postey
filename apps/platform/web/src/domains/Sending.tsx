@@ -1,85 +1,63 @@
 /**
- * The Sending card on a domain's page: where sending stands and, once it is
- * on, the facts about it and the default From address.
+ * The Sending tab of a domain's page: the step that's left or, once sending
+ * is on, the facts about it, the default From and delivery tracking.
  */
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, KeyRound, List, Plug, type LucideIcon } from 'lucide-react';
 import { api, fmtTime, fmtWhen } from '@/lib/api';
-import { Sticker } from '@/lib/stickers';
-import { ErrorNote } from '@/lib/ui';
+import { Button, Card, Dialog, ErrorNote, Field, Input, KV, Note, Tile, toast } from '@/lib/ui';
 import { sendingLane, type DomainRow } from './model';
-import {
-  Btn,
-  Card,
-  Columns,
-  Facts,
-  NextLinks,
-  SideCard,
-  TextBtn,
-  Timeline,
-  nextLinkClass,
-} from '@/lib/kit';
 import { LaneBadge } from './parts';
-import type { StepContext } from './step-bodies';
+import { StepBody, type StepContext } from './step-bodies';
 import { StepList } from './StepList';
 import type { SetupStep } from './steps';
 
-function DefaultFrom({ d, onSaved }: { d: DomainRow; onSaved: () => void }): ReactElement {
-  const [editing, setEditing] = useState(false);
+function DefaultFrom({
+  d,
+  onClose,
+  onSaved,
+}: {
+  d: DomainRow;
+  onClose: () => void;
+  onSaved: () => void;
+}): ReactElement {
   const [value, setValue] = useState(d.default_from ?? '');
   const save = useMutation({
     mutationFn: () => api.put(`/api/domains/${d.id}`, { default_from: value.trim() || null }),
     onSuccess: () => {
-      setEditing(false);
+      onClose();
+      toast('Default From saved');
       onSaved();
     },
   });
-  if (!editing) {
-    return (
-      <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
-        {d.default_from ?? <span className="text-ink-soft">Not set</span>}
-        <TextBtn
-          accent
-          onClick={() => {
-            save.reset();
-            setValue(d.default_from ?? '');
-            setEditing(true);
-          }}
-        >
-          {d.default_from ? 'Change' : 'Set'}
-        </TextBtn>
-      </span>
-    );
-  }
   return (
-    <form
-      className="flex flex-wrap items-center justify-end gap-1.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        save.mutate();
-      }}
+    <Dialog
+      title="Default From"
+      sub="Used when an app doesn’t say who an email is from."
+      onClose={onClose}
+      onSubmit={() => !save.isPending && save.mutate()}
+      foot={
+        <>
+          <Button variant="plain" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={save.isPending}>
+            {save.isPending ? 'Saving…' : 'Save'}
+          </Button>
+        </>
+      }
     >
-      <input
-        id="default-from"
-        aria-label="Default from"
-        autoFocus
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        placeholder={`Acme <hello@${d.name}>`}
-        className="h-8 w-60 max-w-full rounded-full border border-line bg-paper px-3 font-mono text-xs text-ink outline-none focus:border-accent focus:ring-2 focus:ring-accent/15"
-      />
-      <Btn type="submit" variant="secondary" size="sm" disabled={save.isPending}>
-        {save.isPending ? 'Saving…' : 'Save'}
-      </Btn>
-      <Btn variant="ghost" size="sm" onClick={() => setEditing(false)}>
-        Cancel
-      </Btn>
-      <div className="basis-full">
-        <ErrorNote error={save.error} />
-      </div>
-    </form>
+      <Field label="Name and address" hint="Leave it empty to have none.">
+        <Input
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={`Bloom <hello@${d.name}>`}
+        />
+      </Field>
+      <ErrorNote error={save.error} className="mt-3.5" />
+    </Dialog>
   );
 }
 
@@ -93,6 +71,12 @@ export function useJustTurnedOn(on: boolean): boolean {
   }, [on]);
   return just && on;
 }
+
+const NEXT: [icon: LucideIcon, label: string, to: '/keys' | '/mcp' | '/emails'][] = [
+  [KeyRound, 'Create an API key', '/keys'],
+  [Plug, 'Connect an AI client', '/mcp'],
+  [List, 'See sent email', '/emails'],
+];
 
 export function Sending({
   d,
@@ -109,122 +93,120 @@ export function Sending({
   const active = d.status === 'active';
   const justOn = useJustTurnedOn(active);
   const [tracking, setTracking] = useState(false);
+  const [editingFrom, setEditingFrom] = useState(false);
   const setup = steps.filter((s) => !s.optional);
-  const events = steps.filter((s) => s.key === 'events');
-
-  const main = (
-    <Card className="flex flex-col gap-3.5 px-6 py-5">
-      <div className="flex items-center gap-2.5">
-        <Sticker name="emails" className="h-6 w-6 shrink-0" />
-        <h2 className="flex-1 text-[16px] font-semibold tracking-[-0.015em] text-ink">Sending</h2>
-        <LaneBadge lane={sendingLane(d)} />
-      </div>
-
-      {justOn && (
-        <p role="status" className="rounded-[11px] bg-ok-soft px-3.5 py-2.5 text-[13px] text-ok">
-          <b className="font-semibold">Sending is on.</b> Cloudflare accepted a test email from{' '}
-          {d.name}
-          {d.verify?.to ? `, sent to ${d.verify.to}` : ''}.
-        </p>
-      )}
-
-      <p className="text-[13.5px] leading-relaxed text-ink-soft">
-        {d.status === 'archived'
-          ? `Archived. Sends from @${d.name} are refused until you unarchive it.`
-          : active
-            ? `Your apps send from any address @${d.name} through the API and MCP.`
-            : `One step in Cloudflare, then your apps send from any address @${d.name} through the API and MCP.`}
-      </p>
-
-      {setup.length > 0 && <StepList steps={setup} ctx={ctx} />}
-
-      {d.status !== 'pending' && (
-        <Facts
-          rows={[
-            [
-              'Sending since',
-              <span title={fmtTime(d.onboarded_at)}>{fmtWhen(d.onboarded_at)}</span>,
-            ],
-            [
-              'Proven by',
-              d.verify?.ok
-                ? `Test send to ${d.verify.to} accepted · ${fmtWhen(d.verify.at)}`
-                : 'Set up before test sends existed',
-            ],
-            ['Default from', <DefaultFrom d={d} onSaved={onChanged} />],
-            ...(active
-              ? ([
-                  [
-                    'Delivery tracking',
-                    d.events_seen ? (
-                      'On'
-                    ) : (
-                      <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
-                        <span className="text-ink-soft">
-                          Off · emails show &quot;sent&quot; only
-                        </span>
-                        <TextBtn accent onClick={() => setTracking((t) => !t)}>
-                          {tracking ? 'Hide' : 'Set up'}
-                        </TextBtn>
-                      </span>
-                    ),
-                  ],
-                ] as [string, ReactNode][])
-              : []),
-          ]}
-        />
-      )}
-
-      {tracking && events.length > 0 && (
-        <StepList steps={events} ctx={ctx} label="Delivery tracking · optional" />
-      )}
-    </Card>
-  );
-
+  const events = steps.find((s) => s.key === 'events');
   const to = d.verify?.to ?? ctx.me ?? 'you';
-  const side =
-    d.status === 'pending' ? (
-      <SideCard title="What happens next">
-        <Timeline
-          at={d.dns_ready ? 1 : 0}
-          items={[
-            {
-              title: 'You add it in Cloudflare',
-              text: `One visit to Email Sending, or one command.`,
-            },
-            {
-              title: 'Postey sends a test email',
-              text: `To ${to}, to prove ${d.name} is in this Cloudflare account.`,
-            },
-            {
-              title: 'Sending turns on',
-              text: `Your apps can send from any address @${d.name}.`,
-            },
-          ]}
-        />
-      </SideCard>
-    ) : active ? (
-      <SideCard title="Start sending">
-        <NextLinks>
-          <Link to="/keys" className={nextLinkClass}>
-            Create an API key <ArrowRight aria-hidden className="h-3.5 w-3.5" />
-          </Link>
-          <Link to="/mcp" className={nextLinkClass}>
-            Connect an AI client <ArrowRight aria-hidden className="h-3.5 w-3.5" />
-          </Link>
-          <Link to="/emails" className={nextLinkClass}>
-            See sent emails <ArrowRight aria-hidden className="h-3.5 w-3.5" />
-          </Link>
-        </NextLinks>
-      </SideCard>
-    ) : (
-      <SideCard title="Archived">
-        <p className="text-[13px] leading-relaxed text-ink-soft">
-          The email history, keys and templates are kept. Unarchive from the top of this page to
-          send from {d.name} again.
-        </p>
-      </SideCard>
-    );
 
-  return <Columns main={main} side={side} />;
+  return (
+    <div className="grid gap-3">
+      <Card title="Sending" action={<LaneBadge lane={sendingLane(d)} />}>
+        <p className="mt-0.5 text-mute">
+          {d.status === 'archived'
+            ? `This domain is archived. Email from @${d.name} is refused until you unarchive it. Its history, keys and templates are kept.`
+            : active
+              ? `Your apps and mailboxes can send from any address @${d.name}.`
+              : `One step in Cloudflare, then your apps and mailboxes can send from any address @${d.name}.`}
+        </p>
+        {justOn && (
+          <Note tone="good" className="mt-3.5">
+            <b>Sending is on.</b> Cloudflare accepted a test email from {d.name}
+            {d.verify?.to ? `, sent to ${d.verify.to}` : ''}.
+          </Note>
+        )}
+        {setup.length > 0 && (
+          <StepList
+            steps={setup}
+            ctx={ctx}
+            then={[
+              {
+                title: 'Postey sends you a test email',
+                text: `To ${to}, to prove the domain is in this account`,
+              },
+              { title: 'Sending turns on', text: 'You don’t need to do anything here' },
+            ]}
+          />
+        )}
+        {d.status !== 'pending' && (
+          <KV
+            className="mt-2"
+            rows={[
+              [
+                'Sending since',
+                <span title={fmtTime(d.onboarded_at)}>{fmtWhen(d.onboarded_at)}</span>,
+              ],
+              [
+                'Proven by',
+                d.verify?.ok
+                  ? `Test email to ${d.verify.to}, ${fmtWhen(d.verify.at)}`
+                  : 'Set up before test emails existed',
+              ],
+              [
+                'Default From',
+                <span className="inline-flex flex-wrap items-center justify-end gap-2.5">
+                  {d.default_from ?? <span className="font-normal text-mute">Not set</span>}
+                  <Button variant="plain" size="sm" onClick={() => setEditingFrom(true)}>
+                    {d.default_from ? 'Change' : 'Set'}
+                  </Button>
+                </span>,
+              ],
+              active && [
+                'Delivery tracking',
+                d.events_seen ? (
+                  'On'
+                ) : (
+                  <span className="inline-flex flex-wrap items-center justify-end gap-2.5">
+                    <span className="font-normal text-mute">
+                      Off. Emails show Sent, never Delivered
+                    </span>
+                    {events && (
+                      <Button
+                        variant="plain"
+                        size="sm"
+                        aria-expanded={tracking}
+                        onClick={() => setTracking((t) => !t)}
+                      >
+                        {tracking ? 'Hide' : 'Set up'}
+                      </Button>
+                    )}
+                  </span>
+                ),
+              ],
+            ]}
+          />
+        )}
+        {tracking && events && (
+          <div className="k-rise min-w-0">
+            <h2 className="mt-5">Set up delivery tracking</h2>
+            <p className="mb-3 text-mute">
+              Optional. It tells you when an email from {d.name} is delivered or bounces. It turns
+              on by itself when the first update arrives.
+            </p>
+            <StepBody step="events" ctx={ctx} />
+          </div>
+        )}
+      </Card>
+
+      {active && (
+        <div className="grid gap-3 min-[1000px]:grid-cols-3">
+          {NEXT.map(([Icon, label, path]) => (
+            <Link
+              key={path}
+              to={path}
+              className="flex items-center gap-3.5 rounded-[22px] border border-line bg-card px-[18px] py-4 transition-colors hover:border-edge"
+            >
+              <Tile>
+                <Icon />
+              </Tile>
+              <b className="flex-1">{label}</b>
+              <ArrowRight aria-hidden className="h-[18px] w-[18px] text-mute" />
+            </Link>
+          ))}
+        </div>
+      )}
+      {editingFrom && (
+        <DefaultFrom d={d} onClose={() => setEditingFrom(false)} onSaved={onChanged} />
+      )}
+    </div>
+  );
 }

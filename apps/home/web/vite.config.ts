@@ -4,7 +4,9 @@ import { TanStackRouterVite } from '@tanstack/router-vite-plugin';
 import path from 'path';
 
 export default defineConfig({
-  plugins: [react(), TanStackRouterVite()],
+  // Every route is its own chunk except the home page, which opts out
+  // (codeSplitGroupings in routes/index.tsx) so a first visit is one script.
+  plugins: [TanStackRouterVite({ autoCodeSplitting: true }), react()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

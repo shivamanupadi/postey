@@ -4,9 +4,10 @@
 # dashboard, and forms can't post elsewhere. Styles stay 'unsafe-inline'
 # because email bodies and CodeMirror use inline styles; images allow https:
 # because "Show images" loads a message's remote images on request.
+# Attached PDFs are shown from a blob: this page makes (mail/viewer.tsx).
 # /api/* responses come from the worker, which sets its own headers.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://postey.app; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https:; connect-src 'self' https://postey.app; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin

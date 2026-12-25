@@ -1,12 +1,19 @@
 import { DurableObject } from 'cloudflare:workers';
+import type { InboxLiveEvent } from '@postey/shared';
 import type { Bindings } from '../types';
+import { catchUp, runDue } from './mail-jobs';
 
 /**
  * Live inbox updates. One object per instance (name "inbox"): every open
  * dashboard tab holds a WebSocket here, and the inbound worker (or a
  * dashboard compose/reply) POSTs /notify when mail lands, which fans out to
- * every socket. Hibernation-API sockets, so an idle instance costs nothing;
- * the object stores no state and needs no storage.
+ * every socket. Hibernation-API sockets, so an idle instance costs nothing.
+ *
+ * It is also the instance's clock: its alarm runs whatever is due next -
+ * scheduled sends, snoozed mail coming back, background clean-up and search
+ * indexing (lib/mail-jobs.ts). What is due lives in D1; the alarm is only a
+ * wake-up call, so losing one costs time, never an email. New tabs and the
+ * nightly job set it again.
  *
  * The event shape is `InboxLiveEvent` in @postey/shared; the dashboard only
  * uses it to invalidate its inbox queries, never as data.
@@ -49,8 +56,64 @@ export class InboxHub extends DurableObject<Bindings> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
+  /** Mail that arrived during an update is looked for once per start. */
+  private caughtUp = false;
+
+  /** Wakes up at `at`, or earlier if something is already due sooner. */
+  private async wakeAt(at: number): Promise<void> {
+    const set = await this.ctx.storage.getAlarm();
+    if (set === null || at < set) await this.ctx.storage.setAlarm(Math.max(at, Date.now()));
+  }
+
+  async alarm(): Promise<void> {
+    /* Alarms give up after six failures in a row, so this one never throws:
+     * it always leaves the next wake-up behind. */
+    let next: number | null = Date.now() + 30_000;
+    try {
+      const due = await runDue(this.env);
+      next = due.next;
+      for (const t of due.woke) {
+        this.broadcast({
+          type: 'inbox.message',
+          id: t.id,
+          thread_id: t.id,
+          address_id: t.address_id,
+        });
+      }
+      if (!this.caughtUp) {
+        await catchUp(this.env);
+        this.caughtUp = true;
+      }
+    } catch (err) {
+      console.error('mail clock failed, trying again in 30 s:', err);
+    }
+    if (next !== null) await this.wakeAt(next);
+  }
+
+  /** Sends an event to every socket allowed to see its mailbox. */
+  private broadcast(event: InboxLiveEvent): void {
+    const payload = JSON.stringify(event);
+    for (const socket of this.ctx.getWebSockets()) {
+      const scope = scopeOf(socket);
+      if (!scope) continue;
+      const listed = scope.addresses.includes(event.address_id);
+      if (scope.mode === 'only' ? !listed : listed) continue;
+      try {
+        socket.send(payload);
+      } catch {
+        closeQuietly(socket, 1011, 'Delivery failed');
+      }
+    }
+  }
+
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === '/wake' && request.method === 'POST') {
+      const body = (await request.json().catch(() => null)) as { at?: unknown } | null;
+      await this.wakeAt(typeof body?.at === 'number' ? body.at : Date.now());
+      return new Response(null, { status: 204 });
+    }
 
     if (url.pathname === '/connect') {
       if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
@@ -73,30 +136,15 @@ export class InboxHub extends DurableObject<Bindings> {
         mode: scope.mode === 'except' ? 'except' : 'only',
         addresses: scope.addresses.filter((a) => typeof a === 'string'),
       } satisfies SocketScope);
+      // Someone is here: make sure the clock is running.
+      if (!this.caughtUp) await this.wakeAt(Date.now() + 500);
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
 
     if (url.pathname === '/notify' && request.method === 'POST') {
-      const payload = await request.text();
-      let addressId: string | null = null;
-      try {
-        const event = JSON.parse(payload) as { address_id?: unknown };
-        addressId = typeof event.address_id === 'string' ? event.address_id : null;
-      } catch {
-        return new Response('Bad event', { status: 400 });
-      }
-      for (const socket of this.ctx.getWebSockets()) {
-        const scope = scopeOf(socket);
-        if (!scope) continue;
-        if (!addressId) continue;
-        const listed = scope.addresses.includes(addressId);
-        if (scope.mode === 'only' ? !listed : listed) continue;
-        try {
-          socket.send(payload);
-        } catch {
-          closeQuietly(socket, 1011, 'Delivery failed');
-        }
-      }
+      const event = (await request.json().catch(() => null)) as InboxLiveEvent | null;
+      if (typeof event?.address_id !== 'string') return new Response('Bad event', { status: 400 });
+      this.broadcast(event);
       return new Response(null, { status: 204 });
     }
 

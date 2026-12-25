@@ -35,7 +35,24 @@ const pendingKey = (scope: Scope): string =>
  */
 export async function purgeAddresses(env: Bindings, scope: Scope): Promise<number> {
   const [column, id] = scopeColumn(scope);
+  const addresses = `(SELECT id FROM inbox_addresses WHERE ${'addressId' in scope ? 'id' : 'domain_id'} = ?)`;
   await env.DB.batch([
+    // The conversations leave every list at once; nothing waiting to be
+    // sent from these addresses goes out any more.
+    env.DB.prepare(
+      `UPDATE messages SET status = 'canceled', completed_at = unixepoch() * 1000
+       WHERE status = 'scheduled' AND mailbox_id IN ${addresses}`
+    ).bind(id),
+    env.DB.prepare(`UPDATE messages SET mailbox_id = NULL WHERE mailbox_id IN ${addresses}`).bind(
+      id
+    ),
+    env.DB.prepare(`DELETE FROM mail_threads WHERE address_id IN ${addresses}`).bind(id),
+    env.DB.prepare(
+      `DELETE FROM mail_fts WHERE rowid IN (SELECT doc FROM mail_docs WHERE address_id IN ${addresses})`
+    ).bind(id),
+    env.DB.prepare(`DELETE FROM mail_docs WHERE address_id IN ${addresses}`).bind(id),
+    env.DB.prepare(`DELETE FROM mail_autoreply WHERE address_id IN ${addresses}`).bind(id),
+    env.DB.prepare(`DELETE FROM mail_autoreply_sent WHERE address_id IN ${addresses}`).bind(id),
     // Shared-inbox access goes with the addresses.
     env.DB.prepare(
       `DELETE FROM inbox_access WHERE address_id IN (SELECT id FROM inbox_addresses WHERE ${'addressId' in scope ? 'id' : 'domain_id'} = ?)`

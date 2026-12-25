@@ -1,55 +1,18 @@
 import { useState, type ReactElement } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Plus } from 'lucide-react';
+import { Plus, UsersRound } from 'lucide-react';
 import { api, fmtWhen } from '@/lib/api';
-import { Btn, Card, EmptyState, Label, PageHead } from '@/lib/kit';
-import { Sticker } from '@/lib/stickers';
-import { Empty, Skeleton } from '@/lib/ui';
+import { Avatar, Button, Empty, Page, PageHead, Table, TableSkeleton } from '@/lib/ui';
 import { AddMember } from '@/members/AddMember';
 import { LinkSent, type SentLink } from '@/members/LinkSent';
 import { MemberPanel } from '@/members/MemberPanel';
 import { accessOf, sublineOf, type MemberRow } from '@/members/model';
-import { Avatar, RoleBadge, StatusBadge } from '@/members/parts';
+import { MemberStatus } from '@/members/parts';
 
 export const Route = createFileRoute('/members')({
   component: MembersPage,
 });
-
-const COLS =
-  'grid w-full grid-cols-[36px_minmax(0,1fr)_20px] items-center gap-4 px-5 text-left md:grid-cols-[36px_minmax(0,1.5fr)_90px_minmax(0,1fr)_90px_130px_20px]';
-
-function Row({ m, onOpen }: { m: MemberRow; onOpen: () => void }): ReactElement {
-  return (
-    <li className="border-t border-paper-deep">
-      <button type="button" onClick={onOpen} className={`${COLS} py-3.5 transition hover:bg-paper`}>
-        <Avatar email={m.email} />
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold text-ink">{m.email}</span>
-          <span className="mt-0.5 block truncate text-[12.5px] text-ink-soft">
-            {sublineOf(m, fmtWhen(m.created_at))}
-          </span>
-          {/* On a phone the role and status sit under the name. */}
-          <span className="mt-2 flex flex-wrap gap-1.5 md:hidden">
-            <RoleBadge role={m.role} />
-            <StatusBadge m={m} />
-          </span>
-        </span>
-        <span className="hidden md:block">
-          <RoleBadge role={m.role} />
-        </span>
-        <span className="hidden truncate text-[13px] text-ink-soft md:block">{accessOf(m)}</span>
-        <span className="hidden text-[13px] tabular-nums text-ink-soft md:block">
-          {m.status === 'invited' ? '' : `${m.sent_7d} sent`}
-        </span>
-        <span className="hidden md:block">
-          <StatusBadge m={m} />
-        </span>
-        <ChevronRight aria-hidden className="h-4 w-4 text-ink-soft" />
-      </button>
-    </li>
-  );
-}
 
 function MembersPage(): ReactElement {
   const members = useQuery({
@@ -61,77 +24,78 @@ function MembersPage(): ReactElement {
   const [openId, setOpenId] = useState<string | null>(null);
   const all = members.data ?? [];
   const open = all.find((m) => m.id === openId) ?? null;
-  // A fresh instance has exactly one person: the admin who set it up.
-  const alone = all.length === 1;
-
-  const addButton = (
-    <Btn onClick={() => setAdding(true)}>
-      <Plus aria-hidden className="h-[15px] w-[15px]" strokeWidth={2.4} />
+  const add = (
+    <Button onClick={() => setAdding(true)}>
+      <Plus />
       Add member
-    </Btn>
+    </Button>
   );
 
   return (
-    <div className="mx-auto max-w-5xl space-y-7">
+    <Page>
       <PageHead
         title="Members"
-        sub="People who can sign in to this Postey. An employee gets one mailbox and signs in with it; admins manage everything."
-        action={addButton}
+        sub="Each person gets their own private mailbox. Shared ones are up to you."
+        action={add}
       />
-
-      <div className="space-y-3">
-        {members.isLoading ? (
-          <Card className="overflow-hidden">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className={`${COLS} border-t border-paper-deep py-3.5 first:border-t-0`}>
-                <Skeleton className="h-9 w-9 rounded-full" />
-                <Skeleton className="h-3.5 w-52" />
-              </div>
+      {members.isLoading ? (
+        <TableSkeleton rows={3} />
+      ) : !members.data ? (
+        <Empty error={members.error} onRetry={() => void members.refetch()} />
+      ) : (
+        <div className="grid gap-3">
+          <Table head={['Person', 'Role', 'Can open', 'Last 7 days', 'Status', '']}>
+            {all.map((m) => (
+              <tr key={m.id} data-click="" onClick={() => setOpenId(m.id)}>
+                <td>
+                  <span className="flex items-center gap-3">
+                    <Avatar name={m.email} />
+                    <span className="min-w-0">
+                      <span className="block max-w-[280px] truncate">{m.email}</span>
+                      <span className="block max-w-[280px] truncate font-normal text-mute">
+                        {sublineOf(m, fmtWhen(m.created_at))}
+                      </span>
+                    </span>
+                  </span>
+                </td>
+                <td>{m.role === 'admin' ? 'Admin' : 'Member'}</td>
+                <td>
+                  <span className="block max-w-[220px] truncate" title={accessOf(m)}>
+                    {accessOf(m)}
+                  </span>
+                </td>
+                <td>{m.status === 'invited' ? '' : `${m.sent_7d} sent`}</td>
+                <td>
+                  <MemberStatus m={m} />
+                </td>
+                <td className="!text-right">
+                  <Button
+                    variant="plain"
+                    size="sm"
+                    aria-label={`Manage ${m.email}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setOpenId(m.id);
+                    }}
+                  >
+                    Manage
+                  </Button>
+                </td>
+              </tr>
             ))}
-          </Card>
-        ) : all.length ? (
-          <Card className="overflow-hidden">
-            <div className={`${COLS} hidden pb-3 pt-3.5 md:grid`}>
-              <span />
-              <Label>Signs in as</Label>
-              <Label>Role</Label>
-              <Label>Can open</Label>
-              <Label>Last 7 days</Label>
-              <Label>Status</Label>
-              <span />
-            </div>
-            <ul className="max-md:[&>li:first-child]:border-t-0">
-              {all.map((m) => (
-                <Row key={m.id} m={m} onOpen={() => setOpenId(m.id)} />
-              ))}
-            </ul>
-          </Card>
-        ) : (
-          <Empty error={members.error} onRetry={() => void members.refetch()}>
-            Nobody yet.
-          </Empty>
-        )}
-
-        {alone && (
-          <EmptyState
-            icon={<Sticker name="members" className="h-8 w-8" />}
-            title="It's just you so far"
-            action={addButton}
-            className="py-10"
-          >
-            Add an employee and they get their own mailbox, private to them, plus any inboxes you
-            share. Add an admin to help you run this Postey.
-          </EmptyState>
-        )}
-
-        {all.length > 0 && (
-          <p className="px-1 text-xs leading-relaxed text-ink-soft">
-            An employee&apos;s own mailbox is private, admins included. Everyone sends through your
-            Cloudflare account, so they share its daily limit and sender reputation: if
-            someone&apos;s mail starts bouncing, pause them from their panel.
+          </Table>
+          {/* A fresh instance has exactly one person: the admin who set it up. */}
+          {all.length === 1 && (
+            <Empty icon={<UsersRound />} title="It’s just you so far" action={add}>
+              Add someone and they get an invite link by email.
+            </Empty>
+          )}
+          <p className="px-1.5 text-mute">
+            Everyone sends through your Cloudflare account, so they share its daily limit and its
+            reputation. If someone’s email starts bouncing, pause them here.
           </p>
-        )}
-      </div>
+        </div>
+      )}
 
       {adding && (
         <AddMember
@@ -142,14 +106,15 @@ function MembersPage(): ReactElement {
           }}
         />
       )}
-      {sent && <LinkSent result={sent} onClose={() => setSent(null)} />}
       {open && (
         <MemberPanel
+          key={open.id}
           member={open}
           onClose={() => setOpenId(null)}
           onLink={(r, kind) => setSent({ ...r, email: open.email, kind })}
         />
       )}
-    </div>
+      {sent && <LinkSent result={sent} onClose={() => setSent(null)} />}
+    </Page>
   );
 }

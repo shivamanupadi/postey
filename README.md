@@ -4,7 +4,7 @@
 
 **Email for your team, your apps and your agents, installed into your own Cloudflare account.**
 
-A Resend-compatible sending API and a two-way inbox, built on Cloudflare Email Service,
+A Resend-compatible sending API and a complete mailbox for your team, built on Cloudflare Email Service,
 Workers, D1 and R2 — deployed in one click, running entirely under your account.
 
 [![CI](https://github.com/shivamanupadi/postey/actions/workflows/ci.yml/badge.svg)](https://github.com/shivamanupadi/postey/actions/workflows/ci.yml)
@@ -72,7 +72,11 @@ and it runs **in your Cloudflare account** rather than someone else's:
   follow-ups threaded to earlier mail
 - Mail-client-clean rendering: sanitized HTML, inline `cid:` images, collapsed
   quoted history, remote images behind a click
-- Compose from the dashboard, and reply — to the sender's `Reply-To` when they set one
+- Folders: Inbox, Starred, Snoozed, Sent, Drafts, Scheduled, All mail, Spam and Trash
+- Write, reply, reply all and forward, with formatting, attachments, signatures and
+  autosaved drafts; undo send and schedule send
+- Full-text search with `from:`, `to:`, `has:attachment`, `is:unread` and more
+- Contacts, filters, blocked senders, auto-reply and keyboard shortcuts
 - `email.reply.received` webhook with the parsed text and attachment manifest
 - Live updates across open tabs
 
@@ -176,7 +180,8 @@ rendering, and small helpers.
 | Domains | `domains` (status, zone, `receiving_seen_at`), `settings` (setup, test-email and lease state) |
 | Sending | `messages`, `message_recipients`, `message_events`, `templates`, `suppressions`, `quota_usage` |
 | Webhooks | `webhooks`, `webhook_deliveries` |
-| Inbox | `inbox_addresses`, `inbox_messages` |
+| Mailbox | `inbox_addresses`, `inbox_messages`, `mail_threads` (one row per conversation and mailbox), `mail_docs` + `mail_fts` (search) |
+| Per person | `mail_drafts`, `mail_uploads`, `mail_contacts`, `mail_filters`, `mail_blocks`, `user_prefs` |
 
 Every message carries a `thread_id` (the id of its thread's first message), so a
 conversation is two indexed reads. Migrations live in
@@ -191,6 +196,7 @@ bodies/<msg_id>.json            outbound html/text + attachment manifest
 bodies/<msg_id>/att/<n>         outbound attachments
 inbox/<inb_id>.json             inbound html/text + attachment manifest
 inbox/<inb_id>/att/<n>          inbound attachments (up to 20 per message)
+uploads/<id>                    files added to an email being written
 backups/<YYYY-MM-DD>/*.jsonl    nightly table exports + manifest.json
 ```
 
@@ -272,7 +278,9 @@ works, so receiving is verified by mail actually arriving — Postey's own test 
   `backups/<date>/` as JSON Lines through fixed-size multipart uploads, prunes
   backups older than 14 days, and removes expired sessions.
 - **Live updates:** the dashboard keeps a WebSocket to the `InboxHub` Durable Object
-  (hibernating, stores nothing); new mail and replies refresh the open views.
+  (hibernating); new mail and replies refresh the open views.
+- **Undo send, schedule send and snooze:** the message waits in D1 and the `InboxHub`
+  alarm sends it when its time comes. The nightly cron picks up anything missed.
 
 ### Domain setup
 
@@ -401,12 +409,12 @@ Full reference: [postey.app/docs](https://postey.app/docs).
 
 Postey stays small on purpose. It does **not** do:
 
-- **Scheduling or send queues** — delivery is inline, so the response is the truth.
+- **Scheduling or send queues in the API** — delivery is inline, so the response is the
+  truth. Schedule send is for people writing in the mailbox.
 - **Quota modelling** — Cloudflare's daily cap is reputation-gated and per account;
   its own rejection is the only honest signal, and Postey passes it straight
   through.
 - **Newsletters, audiences or campaigns** — it is a transactional layer.
-- **Webmail** — the inbox is email as data for apps and agents, not a mail client.
 - **Changes to your mail routing** — MX records and routing rules change only when
   you change them.
 - **Settings for things with one sensible answer.**

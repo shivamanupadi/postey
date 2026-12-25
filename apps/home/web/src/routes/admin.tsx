@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactElement, type ReactNode } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
-import { ArrowRight, KeyRound, Loader2, LogOut, RefreshCw } from 'lucide-react';
+import { Loader2, RefreshCw } from 'lucide-react';
+import { Wordmark } from '../site/chrome';
 
 export const Route = createFileRoute('/admin')({
   component: AdminPage,
@@ -76,7 +77,7 @@ async function fetchStats(key: string): Promise<AdminStats> {
 const byVersionDesc = (a: string, b: string): number => {
   const parse = (v: string): number[] | null => {
     const parts = v.split('.').map(Number);
-    return parts.length && parts.every(n => Number.isFinite(n)) ? parts : null;
+    return parts.length && parts.every((n) => Number.isFinite(n)) ? parts : null;
   };
   const pa = parse(a);
   const pb = parse(b);
@@ -110,11 +111,11 @@ function AdminPage(): ReactElement {
   const load = (useKey: string): void => {
     setState('loading');
     fetchStats(useKey)
-      .then(s => {
+      .then((s) => {
         setStats(s);
         setState('idle');
       })
-      .catch(err => {
+      .catch((err) => {
         setStats(null);
         setState(err instanceof Error && err.message === BAD_KEY ? 'bad-key' : 'error');
       });
@@ -139,38 +140,42 @@ function AdminPage(): ReactElement {
   };
 
   return (
-    <div className="min-h-screen bg-paper px-4 py-10">
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-0"
-        style={{
-          backgroundImage: 'radial-gradient(circle, rgba(255,77,109,0.08) 1px, transparent 1px)',
-          backgroundSize: '26px 26px',
-          maskImage: 'linear-gradient(to bottom, black 0%, transparent 65%)',
-          WebkitMaskImage: 'linear-gradient(to bottom, black 0%, transparent 65%)',
-        }}
-      />
-      <div className="relative mx-auto w-full max-w-[840px]">
-        {!stats ? (
-          <KeyGate
-            onSubmit={signIn}
-            checking={state === 'loading'}
-            error={
-              state === 'bad-key'
-                ? 'That key was not accepted.'
-                : state === 'error'
-                  ? 'Could not reach the server. Check your connection and try again.'
-                  : undefined
-            }
-          />
-        ) : (
-          <Dashboard
-            stats={stats}
-            refreshing={state === 'loading'}
-            onRefresh={() => load(key)}
-            onSignOut={signOut}
-          />
-        )}
+    <div className="auto-dark min-h-screen">
+      <div className="mx-auto max-w-[1080px] px-4 pb-16 sm:px-8">
+        <header className="flex h-[76px] items-center gap-2">
+          <a href="/" aria-label="Back to postey.app" className="mr-auto flex items-center gap-2.5">
+            <img src="/logo.svg" alt="" width="28" height="28" />
+            <Wordmark />
+          </a>
+          {stats && (
+            <>
+              <button type="button" onClick={() => load(key)} className="btn sm">
+                <RefreshCw className={state === 'loading' ? 'spin' : ''} />
+                Refresh
+              </button>
+              <button type="button" onClick={signOut} className="btn sm">
+                Sign out
+              </button>
+            </>
+          )}
+        </header>
+        <main>
+          {stats ? (
+            <Dashboard stats={stats} />
+          ) : (
+            <KeyGate
+              onSubmit={signIn}
+              checking={state === 'loading'}
+              error={
+                state === 'bad-key'
+                  ? 'That key was not accepted.'
+                  : state === 'error'
+                    ? 'Could not reach the server. Check your connection and try again.'
+                    : undefined
+              }
+            />
+          )}
+        </main>
       </div>
     </div>
   );
@@ -186,75 +191,43 @@ function KeyGate({
   error?: string;
 }): ReactElement {
   const [entered, setEntered] = useState('');
-  const submit = (): void => {
+  const submit = (e: FormEvent): void => {
+    e.preventDefault();
     const key = entered.trim();
     if (key) onSubmit(key);
   };
   return (
-    <div className="mx-auto mt-[16vh] w-full max-w-[400px]">
-      <div className="mb-6 flex flex-col items-center">
-        <img src="/logo.svg" alt="Postey" className="h-10 w-10" />
-        <h1 className="display mt-3 font-display text-[22px] text-ink">Operator</h1>
-        <p className="mt-1 text-[13px] text-ink-soft">Instance registry stats</p>
-      </div>
-      <div className="rounded-[20px] border border-line-soft bg-white p-6 shadow-[0_12px_40px_-16px_rgba(30,25,18,0.18)]">
-        {error && (
-          <p className="mb-4 rounded-xl bg-bad-soft px-4 py-3 text-[12.5px] leading-relaxed text-bad">
-            {error}
-          </p>
-        )}
-        <label
-          htmlFor="admin-key"
-          className="mb-2 block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-soft"
-        >
-          Admin key
-        </label>
-        <div className="flex items-center gap-2">
-          <div className="relative flex-1">
-            <KeyRound className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-soft/50" />
-            <input
-              id="admin-key"
-              type="password"
-              autoFocus
-              autoComplete="off"
-              value={entered}
-              onChange={e => setEntered(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === 'Enter') submit();
-              }}
-              className="h-11 w-full rounded-full bg-paper pl-10 pr-4 font-mono text-[13px] text-ink outline-none transition placeholder:text-ink-soft/40 focus:ring-2 focus:ring-accent/30"
-              placeholder="••••••••••••"
-            />
-          </div>
-          <button
-            onClick={submit}
-            disabled={!entered.trim() || checking}
-            aria-label="Sign in"
-            className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full bg-ink px-5 text-[13.5px] font-semibold text-white transition-colors hover:bg-black disabled:pointer-events-none disabled:opacity-40"
-          >
-            {checking ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowRight className="h-4 w-4" />
-            )}
-          </button>
-        </div>
-      </div>
-    </div>
+    <form onSubmit={submit} className="mx-auto mt-[14vh] max-w-[400px]">
+      <h1 className="text-[44px]">Operator</h1>
+      <p className="mt-2 text-mute">Every Postey set up from postey.app.</p>
+      <label htmlFor="admin-key" className="mb-2 mt-8 block text-[15px] font-semibold">
+        Admin key
+      </label>
+      <input
+        id="admin-key"
+        type="password"
+        autoFocus
+        autoComplete="off"
+        value={entered}
+        onChange={(e) => setEntered(e.target.value)}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? 'admin-error' : undefined}
+        className="h-[50px] w-full rounded-2xl border border-edge bg-card px-4 focus-visible:border-ink focus-visible:outline-1 focus-visible:outline-offset-0"
+      />
+      {error && (
+        <p id="admin-error" role="alert" className="mt-2 text-[15px] text-bad">
+          {error}
+        </p>
+      )}
+      <button type="submit" disabled={!entered.trim() || checking} className="btn p mt-5">
+        {checking && <Loader2 className="spin" />}
+        Sign in
+      </button>
+    </form>
   );
 }
 
-function Dashboard({
-  stats,
-  refreshing,
-  onRefresh,
-  onSignOut,
-}: {
-  stats: AdminStats;
-  refreshing: boolean;
-  onRefresh: () => void;
-  onSignOut: () => void;
-}): ReactElement {
+function Dashboard({ stats }: { stats: AdminStats }): ReactElement {
   const versions = Object.entries(stats.byVersion).sort(([a], [b]) => byVersionDesc(a, b));
   const latest = versions.find(([v]) => v !== 'unknown')?.[0];
   const maxVersionCount = Math.max(1, ...versions.map(([, n]) => n));
@@ -263,141 +236,111 @@ function Dashboard({
 
   return (
     <>
-      <div className="mb-7 flex items-end justify-between gap-3">
-        <div className="flex items-center gap-3.5">
-          <a href="/" aria-label="Back to postey.app" className="transition-transform hover:scale-105">
-            <img src="/logo.svg" alt="Postey" className="h-10 w-10" />
-          </a>
-          <div>
-            <h1 className="display font-display text-[22px] text-ink">Instances</h1>
-            <p className="text-[12.5px] text-ink-soft">
-              Deploy registry · updated {ago(stats.generatedAt)}
-            </p>
+      <h1 className="mt-6 text-[clamp(36px,4.8vw,56px)]">Installs</h1>
+      <p className="mt-2 text-mute">Updated {ago(stats.generatedAt)}</p>
+
+      <dl className="col mt-8 grid grid-cols-2 gap-x-6 gap-y-7 rounded-[28px] p-7 sm:grid-cols-4">
+        {(
+          [
+            ['Running', stats.live],
+            ['Accounts', stats.accounts],
+            ['New in 7 days', stats.newLast7d],
+            ['New in 30 days', stats.newLast30d],
+          ] as const
+        ).map(([label, value]) => (
+          <div key={label} className="flex flex-col-reverse">
+            <dt className="mt-1 text-mute">{label}</dt>
+            <dd className="text-[46px] font-semibold tabular-nums leading-none tracking-[-0.05em]">
+              {value}
+            </dd>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <FlatButton onClick={onRefresh} label="Refresh">
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </FlatButton>
-          <FlatButton onClick={onSignOut} label="Forget key">
-            <LogOut className="h-3.5 w-3.5" />
-          </FlatButton>
-        </div>
-      </div>
+        ))}
+      </dl>
 
-      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile label="Live instances" value={stats.live} accent />
-        <StatTile label="Accounts" value={stats.accounts} />
-        <StatTile label="New · 7 days" value={stats.newLast7d} />
-        <StatTile label="New · 30 days" value={stats.newLast30d} />
-      </div>
-
-      <div className="mb-4 grid gap-4 md:grid-cols-2">
-        <Panel title="By version">
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <Panel title="Versions">
           {versions.length === 0 ? (
-            <Empty>No live instances yet.</Empty>
+            <Empty>Nothing is running yet.</Empty>
           ) : (
-            <ul className="space-y-1">
+            <ul className="grid gap-1.5">
               {versions.map(([version, n]) => (
                 <li
                   key={version}
-                  className="relative flex h-9 items-center justify-between overflow-hidden rounded-lg px-3"
+                  className="relative flex h-10 items-center justify-between overflow-hidden rounded-xl px-3.5"
                 >
                   <span
                     aria-hidden
-                    className="absolute inset-y-0 left-0 rounded-lg bg-paper"
-                    style={{ width: `${(n / maxVersionCount) * 100}%` }}
+                    className="absolute inset-0 origin-left bg-well"
+                    style={{ transform: `scaleX(${n / maxVersionCount})` }}
                   />
-                  <span className="relative flex items-center gap-2 font-mono text-[12.5px] text-ink">
-                    {version === 'unknown' ? 'unknown' : `v${version}`}
-                    {version === latest && (
-                      <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-emerald-700">
-                        latest
-                      </span>
-                    )}
+                  <span className="relative flex items-center gap-2.5">
+                    {version === 'unknown' ? 'Unknown' : `v${version}`}
+                    {version === latest && <span className="tag p">Newest</span>}
                   </span>
-                  <span className="relative text-[12.5px] font-semibold tabular-nums text-ink">
-                    {n}
-                  </span>
+                  <b className="relative tabular-nums">{n}</b>
                 </li>
               ))}
             </ul>
           )}
         </Panel>
-        <Panel title="Registry by status">
-          <ul className="space-y-1">
+        <Panel title="Setups by status">
+          <ul className="grid gap-1.5">
             {Object.entries(stats.byStatus)
               .sort(([, a], [, b]) => b - a)
               .map(([status, n]) => (
-                <li key={status} className="flex h-9 items-center justify-between rounded-lg px-3">
-                  <span className="flex items-center gap-2 text-[12.5px] text-ink">
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT[status] ?? 'bg-line'}`}
-                    />
+                <li key={status} className="flex h-10 items-center justify-between">
+                  <span className={`tag ${STATUS_TONE[status] ?? ''}`}>
                     {STATUS_LABEL[status] ?? status}
                   </span>
-                  <span className="text-[12.5px] font-semibold tabular-nums text-ink">{n}</span>
+                  <b className="tabular-nums">{n}</b>
                 </li>
               ))}
           </ul>
-          <p className="mt-3 text-[11.5px] leading-relaxed text-ink-soft">
-            Every wizard session ever recorded; abandoned sessions sweep out nightly.
-          </p>
+          <p className="mt-3 text-[14px] text-mute">Unfinished setups are cleared every night.</p>
         </Panel>
       </div>
 
-      <Panel title={`Live instances (${instances.length})`} className="mb-4">
+      <Panel title={`Running installs (${instances.length})`} className="mt-3">
         {instances.length === 0 ? (
-          <Empty>No live instances yet.</Empty>
+          <Empty>Nothing is running yet.</Empty>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-[12.5px]">
-              <thead>
-                <tr className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-soft">
-                  <th className="py-2 pl-3 pr-4 font-semibold">Instance</th>
-                  <th className="py-2 pr-4 font-semibold">Version</th>
-                  <th className="py-2 pr-4 font-semibold">Domain</th>
-                  <th className="py-2 pr-4 font-semibold">Dashboard</th>
-                  <th className="py-2 pr-3 text-right font-semibold">Deployed</th>
+          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Running installs">
+            <table className="w-full whitespace-nowrap text-left text-[15px]">
+              <thead className="text-[14px] text-mute">
+                <tr>
+                  {['Name', 'Version', 'Domain', 'Dashboard', 'Set up'].map((h) => (
+                    <th key={h} className="py-2.5 pr-6 font-semibold last:pr-0 last:text-right">
+                      {h}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
                 {instances.map((inst, i) => (
                   <tr
                     key={`${inst.instanceName ?? 'unnamed'}-${i}`}
-                    className="border-t border-line-soft transition-colors hover:bg-paper"
+                    className="border-t border-line"
                   >
-                    <td className="py-2.5 pl-3 pr-4 font-mono text-ink">
-                      {inst.instanceName ?? '-'}
+                    <td className="py-3.5 pr-6 font-semibold">{inst.instanceName ?? 'No name'}</td>
+                    <td className={`py-3.5 pr-6 ${inst.version === latest ? '' : 'text-mute'}`}>
+                      {inst.version ? `v${inst.version}` : 'Unknown'}
                     </td>
-                    <td className="py-2.5 pr-4">
-                      <span
-                        className={`font-mono tabular-nums ${
-                          inst.version === latest ? 'text-ink' : 'text-ink-soft'
-                        }`}
-                      >
-                        {inst.version ? `v${inst.version}` : '-'}
-                      </span>
-                    </td>
-                    <td className="max-w-[180px] truncate py-2.5 pr-4 font-mono text-ink-soft">
-                      {inst.domain ?? '-'}
-                    </td>
-                    <td className="max-w-[220px] truncate py-2.5 pr-4">
+                    <td className="max-w-[220px] truncate py-3.5 pr-6">{inst.domain ?? 'None'}</td>
+                    <td className="max-w-[260px] truncate py-3.5 pr-6">
                       {inst.apiUrl ? (
                         <a
                           href={inst.apiUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="text-ink-soft underline-offset-2 hover:text-accent hover:underline"
+                          className="lnk"
                         >
                           {inst.apiUrl.replace('https://', '')}
                         </a>
                       ) : (
-                        '-'
+                        'None'
                       )}
                     </td>
-                    <td className="whitespace-nowrap py-2.5 pr-3 text-right tabular-nums text-ink-soft">
+                    <td className="py-3.5 text-right tabular-nums text-mute">
                       {ago(inst.createdAt)}
                     </td>
                   </tr>
@@ -409,19 +352,18 @@ function Dashboard({
       </Panel>
 
       {failed.length > 0 && (
-        <Panel title={`Failed deploys (${failed.length})`}>
-          <ul className="space-y-2">
+        <Panel title={`Failed setups (${failed.length})`} className="mt-3">
+          <ul>
             {failed.map((f, i) => (
-              <li key={`${f.instanceName ?? 'unnamed'}-${i}`} className="rounded-xl bg-paper px-3.5 py-2.5">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="font-mono text-[12.5px] text-ink">
-                    {f.instanceName ?? '(no name yet)'}
-                  </span>
-                  <span className="shrink-0 text-[11.5px] tabular-nums text-ink-soft">
-                    {ago(f.updatedAt)}
-                  </span>
+              <li
+                key={`${f.instanceName ?? 'unnamed'}-${i}`}
+                className="border-t border-line py-3.5 first:border-t-0"
+              >
+                <div className="flex items-baseline justify-between gap-4">
+                  <b>{f.instanceName ?? 'No name yet'}</b>
+                  <span className="shrink-0 text-[14px] text-mute">{ago(f.updatedAt)}</span>
                 </div>
-                <p className="mt-0.5 text-[12px] leading-relaxed text-ink-soft">
+                <p className="mt-1 text-[15px] text-mute [overflow-wrap:anywhere]">
                   {f.step && <span className="font-semibold text-ink">{f.step}: </span>}
                   {f.detail ?? f.error ?? 'No detail recorded.'}
                 </p>
@@ -435,40 +377,19 @@ function Dashboard({
 }
 
 const STATUS_LABEL: Record<string, string> = {
-  ready: 'Ready',
+  ready: 'Running',
   failed: 'Failed',
   destroyed: 'Destroyed',
-  new: 'In progress / abandoned',
-  deploying: 'Deploying',
+  new: 'Not finished',
+  deploying: 'Setting up',
 };
 
-const STATUS_DOT: Record<string, string> = {
-  ready: 'bg-emerald-500',
-  failed: 'bg-red-500',
-  destroyed: 'bg-line',
-  new: 'bg-amber-400',
-  deploying: 'bg-accent',
+const STATUS_TONE: Record<string, string> = {
+  ready: 'ok',
+  failed: 'bad',
+  new: 'warn',
+  deploying: 'p',
 };
-
-function StatTile({
-  label,
-  value,
-  accent,
-}: {
-  label: string;
-  value: number;
-  accent?: boolean;
-}): ReactElement {
-  return (
-    <div className="rounded-2xl border border-line-soft bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(30,25,18,0.04)]">
-      <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-soft">{label}</p>
-      <p className="mt-1 flex items-center gap-2 text-[26px] font-semibold tabular-nums tracking-tight text-ink">
-        {value}
-        {accent && value > 0 && <span className="h-2 w-2 rounded-full bg-emerald-500" />}
-      </p>
-    </div>
-  );
-}
 
 function Panel({
   title,
@@ -480,35 +401,13 @@ function Panel({
   className?: string;
 }): ReactElement {
   return (
-    <div
-      className={`rounded-[20px] border border-line-soft bg-white p-5 shadow-[0_1px_2px_rgba(30,25,18,0.04)] ${className}`}
-    >
-      <h2 className="mb-3 text-[13.5px] font-semibold text-ink">{title}</h2>
+    <section className={`min-w-0 rounded-[28px] border border-line bg-card p-6 ${className}`}>
+      <h2 className="mb-4 text-[20px]">{title}</h2>
       {children}
-    </div>
-  );
-}
-
-function FlatButton({
-  onClick,
-  label,
-  children,
-}: {
-  onClick: () => void;
-  label: string;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <button
-      onClick={onClick}
-      aria-label={label}
-      className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full border border-transparent px-3.5 text-[12.5px] font-semibold text-ink-soft transition-colors hover:border-line-soft hover:bg-white hover:text-ink"
-    >
-      {children}
-    </button>
+    </section>
   );
 }
 
 function Empty({ children }: { children: ReactNode }): ReactElement {
-  return <p className="py-2 text-[12.5px] text-ink-soft">{children}</p>;
+  return <p className="text-mute">{children}</p>;
 }

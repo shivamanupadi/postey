@@ -1,120 +1,90 @@
 /**
  * The small pieces of a domain's setup instructions: click paths, values,
- * commands, notes, and the Dashboard / Terminal switch.
+ * and the box that shows a step as clicks or as commands.
  */
 import { useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { Check, Copy } from 'lucide-react';
-import { Badge } from '@/lib/kit';
-import { useCopy } from '@/lib/ui';
+import { ExternalLink } from 'lucide-react';
+import { CodeBlock, Mono, Seg, Tag, buttonLook } from '@/lib/ui';
+import { cfLogin } from './cloudflare';
 import type { Lane } from './model';
 
-export const LaneBadge = ({ lane, name }: { lane: Lane; name?: string }): ReactElement => (
-  <Badge tone={lane.tone}>{name ? `${name} · ${lane.label}` : lane.label}</Badge>
+export const LaneBadge = ({ lane }: { lane: Lane }): ReactElement => (
+  <Tag tone={lane.tone} live={lane.live}>
+    {lane.label}
+  </Tag>
 );
 
-/* ── pieces of a setup instruction ───────────────────────────────── */
+/* ── pieces of an instruction ────────────────────────────────────────── */
 
 /** A button or field name as Cloudflare labels it. */
-export const Ui = ({ children }: { children: ReactNode }): ReactElement => (
-  <b className="font-semibold text-ink">{children}</b>
-);
+export const Ui = ({ children }: { children: ReactNode }): ReactElement => <b>{children}</b>;
 
 /** A value to pick or type. */
 export const Val = ({ children }: { children: ReactNode }): ReactElement => (
-  <span className="rounded-md bg-paper-deep px-1.5 py-px font-mono text-[11.5px] text-ink">
-    {children}
-  </span>
+  <Mono className="rounded-[7px] bg-card px-1.5 py-0.5 [overflow-wrap:anywhere]">{children}</Mono>
 );
 
 export const WorkerName = ({ name }: { name: string | null }): ReactElement => (
-  <Val>{name ?? 'your …-inbound worker'}</Val>
+  <Val>{name ?? 'your …-inbound Worker'}</Val>
 );
 
-export function Clicks({ items }: { items: ReactNode[] }): ReactElement {
-  return (
-    <ol className="grid gap-2">
-      {items.map((item, i) => (
-        <li key={i} className="flex gap-2.5 text-[13px] leading-relaxed text-ink">
-          <span className="w-[18px] shrink-0 font-mono text-[11px] leading-[21px] text-ink-soft">
-            {i + 1}
-          </span>
-          <span className="min-w-0">{item}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** A terminal command with a copy button. Long ones scroll sideways. */
-export function Command({ text }: { text: string }): ReactElement {
-  const { copied, copy } = useCopy();
-  return (
-    <div className="flex w-full min-w-0 items-center gap-2 rounded-[11px] bg-ink-deep py-1.5 pl-3.5 pr-1.5 font-mono text-[11.5px] text-cream">
-      <span aria-hidden className="select-none text-cream/40">
-        $
-      </span>
-      <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap py-1">{text}</span>
-      <button
-        type="button"
-        onClick={() => copy(text)}
-        className="flex shrink-0 items-center gap-1.5 rounded-lg bg-white/12 px-2.5 py-1.5 font-sans text-[11px] font-semibold transition hover:bg-white/20"
-        aria-label="Copy command"
-      >
-        {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-        {copied ? 'Copied' : 'Copy'}
-      </button>
-    </div>
-  );
-}
-
-export const Note = ({ children }: { children: ReactNode }): ReactElement => (
-  <p className="text-[12.5px] leading-relaxed text-ink-soft">{children}</p>
+/** What to click, in order. */
+export const Clicks = ({ items }: { items: ReactNode[] }): ReactElement => (
+  <ol className="grid list-decimal gap-1.5 pl-5">
+    {items.map((item, i) => (
+      <li key={i}>{item}</li>
+    ))}
+  </ol>
 );
 
-/** A warning (amber) or a failure (red), in the person's words. */
-export function Callout({
-  tone,
+/** One command, with a line about it above. */
+export const Command = ({ text, about }: { text: string; about?: ReactNode }): ReactElement => (
+  <div className="min-w-0">
+    {about && <p className="mb-2">{about}</p>}
+    <CodeBlock code={text} />
+  </div>
+);
+
+/** A page in the Cloudflare dashboard, in a new tab. */
+export const OpenLink = ({
+  href,
   children,
 }: {
-  tone: 'caution' | 'alert';
+  href: string;
   children: ReactNode;
-}): ReactElement {
-  return (
-    <p
-      role={tone === 'alert' ? 'alert' : undefined}
-      className={`rounded-[11px] px-3.5 py-2.5 text-[12.5px] leading-relaxed ${
-        tone === 'alert' ? 'bg-bad-soft text-[#7a1f16]' : 'bg-warn-soft text-[#6b4a00]'
-      }`}
-    >
-      {children}
-    </p>
-  );
-}
+}): ReactElement => (
+  <a
+    href={href}
+    target="_blank"
+    rel="noreferrer"
+    {...buttonLook({ variant: 'plain' })}
+    className="k-btn w-fit max-w-full"
+  >
+    <span className="truncate">{children}</span>
+    <ExternalLink aria-hidden />
+  </a>
+);
 
 /** A second way to do the same step, folded away. */
-export function Alternative({
+export const Alternative = ({
   label,
   children,
 }: {
   label: string;
   children: ReactNode;
-}): ReactElement {
-  return (
-    <details className="group w-full text-[12.5px]">
-      <summary className="cursor-pointer font-medium text-ink-soft hover:text-ink group-open:mb-2.5">
-        {label}
-      </summary>
-      <div className="grid gap-3">{children}</div>
-    </details>
-  );
-}
+}): ReactElement => (
+  <details className="group">
+    <summary className="w-fit text-mute transition-colors hover:text-ink">{label}</summary>
+    <div className="k-rise mt-3 grid grid-cols-[minmax(0,1fr)] gap-3">{children}</div>
+  </details>
+);
 
-/* ── dashboard or terminal ───────────────────────────────────────────
+/* ── dashboard or terminal ───────────────────────────────────────────────
  * Every Cloudflare step can be done by clicking through the dashboard or by
- * pasting a command. The choice is one per browser, shared by every step
- * on the page, so picking Terminal once shows commands everywhere. */
+ * pasting a command. The choice is one per browser, shared by every step,
+ * so picking Terminal once shows commands everywhere. */
 
-export type Via = 'dashboard' | 'terminal';
+type Via = 'dashboard' | 'terminal';
 
 const VIA_KEY = 'postey.setup-via';
 const viaListeners = new Set<() => void>();
@@ -139,7 +109,7 @@ function setVia(next: Via): void {
   viaListeners.forEach((l) => l());
 }
 
-export function useVia(): Via {
+function useVia(): Via {
   return useSyncExternalStore(
     (l) => {
       viaListeners.add(l);
@@ -149,35 +119,7 @@ export function useVia(): Via {
   );
 }
 
-/** The page's Dashboard / Terminal switch. */
-export function ViaSwitch(): ReactElement {
-  const current = useVia();
-  return (
-    <div
-      role="group"
-      aria-label="Show steps for"
-      className="inline-flex shrink-0 rounded-full bg-paper-deep p-[3px]"
-    >
-      {(['dashboard', 'terminal'] as const).map((v) => (
-        <button
-          key={v}
-          type="button"
-          aria-pressed={current === v}
-          onClick={() => setVia(v)}
-          className={`h-7 rounded-full px-3 text-[12.5px] capitalize transition ${
-            current === v
-              ? 'bg-card font-semibold text-ink shadow-[0_1px_2px_rgba(30,25,18,0.12)]'
-              : 'font-medium text-ink-soft hover:text-ink'
-          }`}
-        >
-          {v}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** Shows `terminal` when the page is switched to Terminal, else `dashboard`. */
+/** One step, as clicks or as commands. */
 export function Ways({
   dashboard,
   terminal,
@@ -185,5 +127,32 @@ export function Ways({
   dashboard: ReactNode;
   terminal: ReactNode;
 }): ReactElement {
-  return <>{useVia() === 'terminal' ? terminal : dashboard}</>;
+  const current = useVia();
+  return (
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5 rounded-[20px] bg-well p-4">
+      <Seg
+        label="Show steps for"
+        size="sm"
+        options={[
+          { value: 'dashboard', label: 'Dashboard' },
+          { value: 'terminal', label: 'Terminal' },
+        ]}
+        value={current}
+        onChange={setVia}
+      />
+      <div key={current} className="k-rise grid min-w-0 grid-cols-[minmax(0,1fr)] gap-3.5">
+        {current === 'terminal' ? (
+          <>
+            {terminal}
+            <p className="text-mute">
+              First time? Sign in once with <Val>{cfLogin}</Val>. This is Cloudflare’s own CLI, in
+              beta.
+            </p>
+          </>
+        ) : (
+          dashboard
+        )}
+      </div>
+    </div>
+  );
 }

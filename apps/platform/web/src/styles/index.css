@@ -1,45 +1,1132 @@
 @import 'tailwindcss';
 
-/* OpenSEO-style warm-cream theme with a Neon Coral primary.
- * Neutrals are shared with the postey.app marketing site - keep in sync. */
-@theme {
-  /* Linen palette: every ground is tinted - nothing pure white. */
-  --color-paper: #f6f2ec; /* content ground */
-  --color-paper-deep: #eee8de; /* sidebar / bands */
-  --color-paper-deeper: #e5ddcf; /* active-nav tint */
-  --color-nav-hover: #e8e1d5; /* sidebar row hover */
-  --color-nav-on: #e0d7c8; /* sidebar row selected */
-  --color-card: #fbf8f3; /* raised surfaces (cards, tables, inputs) */
-  --color-ink: #111111;
-  --color-ink-deep: #1c1916; /* terminal blocks / avatar chip */
-  --color-ink-soft: #64615c;
-  --color-line: #d8d1c8;
-  --color-line-soft: #e7dfd2;
-  --color-cream: #f2efe9; /* text on dark */
-  --color-accent: #ff4d6d; /* Neon Coral */
-  --color-accent-deep: #e63757;
-  --color-accent-soft: #ffe8ed;
-  --color-ok: #1a7f4e;
-  --color-ok-soft: #e3f2e9;
-  --color-warn: #9a6700;
-  --color-warn-soft: #f7ecd4;
-  --color-bad: #b42318;
-  --color-bad-soft: #f9e3e1;
+@custom-variant dark (&:where([data-mode='dark'], [data-mode='dark'] *));
 
-  --font-display: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+/* Only the scripts the dashboard itself is written in: anything else in an
+ * email falls back to the system font. */
+@font-face {
+  font-family: 'Figtree';
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('../../node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2')
+    format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Figtree';
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('../../node_modules/@fontsource-variable/figtree/files/figtree-latin-ext-wght-normal.woff2')
+    format('woff2');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-weight: 100 800;
+  font-display: swap;
+  src: url('../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2')
+    format('woff2');
+}
+
+/* ── colours ─────────────────────────────────────────────────────────
+ * White with neutral greys and one pigment, Melon. The utilities below read
+ * these variables where they are used (`@theme inline`), so a Melon panel or
+ * dark mode only has to change the variables. */
+:root {
+  color-scheme: light;
+  --ink: #141416;
+  --card: #ffffff;
+  --mute: #66666d;
+  --paper: #ffffff;
+  --side: #f7f7f8;
+  --well: #f4f4f5;
+  --tint: #f4f4f5;
+  --line: #e8e8eb;
+  --edge: #d5d5da;
+  --inv: #ffffff;
+  --ok: #17663f;
+  --okb: #e0f2e6;
+  --warn: #7a4d00;
+  --warnb: #fbedc9;
+  --bad: #b42318;
+  --badb: #fdeceb;
+  --p: #ff9a8a;
+  --on: #141416;
+}
+:root[data-mode='dark'] {
+  color-scheme: dark;
+  --ink: #f4f4f5;
+  --card: #1f1f22;
+  --mute: #a4a4ac;
+  --paper: #18181a;
+  --side: #111113;
+  --well: #252528;
+  --tint: #29292d;
+  --line: #2d2d31;
+  --edge: #4a4a51;
+  --inv: #141416;
+  --ok: #86dbaa;
+  --okb: #1a3527;
+  --warn: #f0c974;
+  --warnb: #392d14;
+  --bad: #ff9f95;
+  --badb: #43211e;
+}
+/* The page's own values, kept so a white sheet on a Melon panel can go back
+ * to them. */
+:root {
+  --page-ink: var(--ink);
+  --page-card: var(--card);
+  --page-mute: var(--mute);
+  --page-line: var(--line);
+  --page-edge: var(--edge);
+  --page-well: var(--well);
+  --page-tint: var(--tint);
+  --page-inv: var(--inv);
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-card: var(--card);
+  --color-mute: var(--mute);
+  --color-paper: var(--paper);
+  --color-side: var(--side);
+  --color-well: var(--well);
+  --color-tint: var(--tint);
+  --color-line: var(--line);
+  --color-edge: var(--edge);
+  --color-inv: var(--inv);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--okb);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warnb);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--badb);
+  --color-accent: var(--p);
+  --color-on-accent: var(--on);
+
+  /* Used by STATUS_COLORS in lib/api.ts. */
+  --color-ink-soft: var(--mute);
+
+  --font-sans: 'Figtree', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-body {
-  @apply bg-paper text-ink font-sans antialiased;
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  b,
+  strong {
+    font-weight: 650;
+  }
+  h1 {
+    font-size: 32px;
+    font-weight: 600;
+    letter-spacing: -0.045em;
+    line-height: 1.06;
+  }
+  h2 {
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.025em;
+    line-height: 1.3;
+  }
+  button,
+  summary,
+  [role='button'] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2.5px solid var(--ink);
+    outline-offset: 2px;
+  }
+  svg.lucide {
+    flex: none;
+    stroke-width: 1.9;
+  }
 }
 
-/* Inter headings carry the openseo treatment: medium-tight tracking. */
-h1,
-h2,
-h3 {
-  letter-spacing: -0.02em;
+@layer components {
+  /* ── surfaces ── */
+  /* The one full-colour panel a view may have. Everything inside reads the
+   * same colour names, worked out for ink on Melon. */
+  .k-melon {
+    --ink: var(--on);
+    --inv: #fff;
+    --card: #fff;
+    --mute: color-mix(in oklab, var(--on) 74%, var(--p));
+    --line: color-mix(in oklab, var(--on) 15%, var(--p));
+    --edge: color-mix(in oklab, var(--on) 30%, var(--p));
+    --tint: color-mix(in oklab, var(--on) 9%, var(--p));
+    --well: color-mix(in oklab, var(--on) 9%, var(--p));
+    background: var(--p);
+    color: var(--on);
+  }
+  /* A page-coloured sheet on that panel. */
+  .k-sheet {
+    --ink: var(--page-ink);
+    --inv: var(--page-inv);
+    --card: var(--page-card);
+    --mute: var(--page-mute);
+    --line: var(--page-line);
+    --edge: var(--page-edge);
+    --well: var(--page-well);
+    --tint: var(--page-tint);
+    background: var(--card);
+    color: var(--ink);
+  }
+  .k-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 24px;
+  }
+  .k-panel {
+    position: relative;
+    border-radius: 28px;
+    padding: 28px;
+    overflow: hidden;
+  }
+  .k-page {
+    max-width: 1040px;
+    margin-inline: auto;
+    animation: k-rise 0.2s var(--ease-out) backwards;
+  }
+
+  /* ── buttons ── */
+  .k-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 18px;
+    border-radius: 20px;
+    border: 1px solid var(--edge);
+    background: var(--card);
+    color: var(--ink);
+    font-weight: 600;
+    white-space: nowrap;
+    text-decoration: none;
+    transition:
+      background-color 0.15s,
+      transform 0.12s var(--ease-out),
+      opacity 0.15s;
+  }
+  .k-btn:hover {
+    background: var(--well);
+  }
+  .k-btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .k-btn:disabled {
+    opacity: 0.45;
+  }
+  .k-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+  .k-btn[data-v='primary'] {
+    background: var(--p);
+    color: var(--on);
+    border-color: transparent;
+  }
+  .k-btn[data-v='primary']:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--p) 90%, #141416);
+  }
+  .k-btn[data-v='dark'] {
+    background: var(--ink);
+    color: var(--inv);
+    border-color: transparent;
+  }
+  .k-btn[data-v='dark']:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--ink) 86%, var(--inv));
+  }
+  .k-btn[data-v='danger'] {
+    color: var(--bad);
+  }
+  .k-btn[data-v='danger']:hover:not(:disabled) {
+    background: var(--badb);
+  }
+  .k-btn[data-v='delete'] {
+    background: #b42318;
+    color: #fff;
+    border-color: transparent;
+  }
+  .k-btn[data-v='delete']:hover:not(:disabled) {
+    background: #951b12;
+  }
+  .k-btn[data-s='sm'] {
+    height: 34px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+  .k-btn[data-s='lg'] {
+    height: 48px;
+    border-radius: 24px;
+    padding: 0 24px;
+    font-size: 16px;
+  }
+  .k-icon {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: var(--mute);
+    transition:
+      background-color 0.15s,
+      color 0.15s,
+      transform 0.12s var(--ease-out);
+  }
+  .k-icon:hover {
+    background: var(--tint);
+    color: var(--ink);
+  }
+  .k-icon:active {
+    transform: scale(0.92);
+  }
+  .k-icon:disabled {
+    opacity: 0.4;
+  }
+  .k-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .k-link {
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--edge);
+    text-underline-offset: 3px;
+  }
+  .k-link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  /* ── small parts ── */
+  .k-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    height: 32px;
+    padding: 0 13px;
+    border-radius: 16px;
+    border: 1px solid var(--line);
+    color: var(--mute);
+    font-size: 14px;
+    font-weight: 550;
+    white-space: nowrap;
+    transition:
+      background-color 0.15s,
+      color 0.15s;
+  }
+  .k-chip:hover {
+    background: var(--well);
+    color: var(--ink);
+  }
+  .k-chip[aria-pressed='true'] {
+    background: var(--p);
+    color: var(--on);
+    border-color: transparent;
+    font-weight: 650;
+  }
+  .k-seg {
+    display: inline-flex;
+    gap: 2px;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    background: var(--well);
+    border-radius: 20px;
+    padding: 3px;
+  }
+  .k-seg button {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    height: 34px;
+    padding: 0 15px;
+    border-radius: 17px;
+    color: var(--mute);
+    font-weight: 550;
+    white-space: nowrap;
+  }
+  .k-seg button:hover,
+  .k-seg [aria-pressed='true'] {
+    color: var(--ink);
+  }
+  .k-seg [aria-pressed='true'] {
+    font-weight: 650;
+  }
+  .k-seg .k-thumb {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 17px;
+    background: var(--card);
+    transform-origin: 0 50%;
+  }
+  [data-mode='dark'] .k-seg .k-thumb {
+    background: var(--edge);
+  }
+  .k-seg button:focus-visible {
+    outline-offset: -2px;
+  }
+  .k-seg[data-s='sm'] button {
+    height: 28px;
+    padding: 0 12px;
+    font-size: 14px;
+  }
+  .k-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    padding: 5px 9px;
+    border-radius: 12px;
+    background: var(--well);
+    font-size: 12.5px;
+    font-weight: 550;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .k-tag svg {
+    width: 13px;
+    height: 13px;
+  }
+  .k-tag[data-t='ok'] {
+    background: var(--okb);
+    color: var(--ok);
+  }
+  .k-tag[data-t='warn'] {
+    background: var(--warnb);
+    color: var(--warn);
+  }
+  .k-tag[data-t='bad'] {
+    background: var(--badb);
+    color: var(--bad);
+  }
+  .k-pulse {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: k-pulse 1.4s infinite;
+  }
+  .k-avatar,
+  .k-tile {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: var(--s);
+    height: var(--s);
+  }
+  .k-avatar {
+    border-radius: 50%;
+    color: #141416;
+    font-size: calc(var(--s) * 0.35);
+    font-weight: 650;
+    letter-spacing: -0.02em;
+  }
+  .k-tile {
+    border-radius: 28%;
+    background: var(--well);
+    color: var(--ink);
+  }
+  .k-tile svg {
+    width: 47%;
+    height: 47%;
+  }
+  .k-skeleton {
+    display: block;
+    border-radius: 14px;
+    background: var(--well);
+    animation: k-pulse 1.6s infinite;
+  }
+  .k-note {
+    display: flex;
+    gap: 11px;
+    padding: 13px 16px;
+    border-radius: 16px;
+    background: var(--well);
+    font-size: 14.5px;
+    overflow-wrap: anywhere;
+    animation: k-rise 0.18s var(--ease-out) backwards;
+  }
+  .k-note > svg {
+    width: 19px;
+    height: 19px;
+    margin-top: 1px;
+  }
+  .k-note > div {
+    min-width: 0;
+    flex: 1;
+  }
+  .k-note[data-t='good'] {
+    background: var(--okb);
+    color: var(--ok);
+  }
+  .k-note[data-t='warn'] {
+    background: var(--warnb);
+    color: var(--warn);
+  }
+  .k-note[data-t='bad'] {
+    background: var(--badb);
+    color: var(--bad);
+  }
+  .k-kv > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 2px 18px;
+    min-height: 44px;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .k-kv > div:last-child {
+    border: 0;
+  }
+  .k-kv dt {
+    color: var(--mute);
+  }
+  .k-kv dd {
+    min-width: 0;
+    margin-left: auto;
+    text-align: right;
+    font-weight: 550;
+    overflow-wrap: anywhere;
+  }
+  .k-mono {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .k-code {
+    overflow: hidden;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: #231f20;
+    color: #f6f1f0;
+  }
+  [data-mode='dark'] .k-code {
+    border-color: var(--edge);
+  }
+  .k-code > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 9px 0 18px;
+    font-size: 13px;
+    color: #b9b1b0;
+  }
+  .k-code pre {
+    margin: 0;
+    padding: 8px 18px 18px;
+    overflow: auto;
+    font: 13px/1.6 var(--font-mono);
+    tab-size: 2;
+  }
+  .k-code button {
+    height: 30px;
+    padding: 0 13px;
+    border-radius: 15px;
+    background: #3a393c;
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+  }
+  .k-code button:hover {
+    background: #4a494d;
+  }
+  .k-code button svg {
+    width: 14px;
+    height: 14px;
+  }
+  .k-code :focus-visible {
+    outline-color: #fff;
+  }
+  .k-copyline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 8px 8px 8px 15px;
+    border-radius: 14px;
+    background: var(--well);
+  }
+  .k-copyline > code {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* ── tables ── */
+  .k-table {
+    overflow-x: auto;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    padding: 4px 0;
+    scrollbar-width: thin;
+  }
+  .k-table table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .k-table th,
+  .k-table td {
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+    text-align: left;
+  }
+  .k-table th {
+    padding-block: 11px;
+    color: var(--mute);
+    font-size: 13.5px;
+    font-weight: 650;
+  }
+  .k-table td:first-child {
+    font-weight: 650;
+  }
+  .k-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .k-table tbody tr {
+    transition: opacity 0.2s;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .k-table tbody tr[data-click] {
+    cursor: pointer;
+  }
+  .k-table tbody tr[data-click]:hover {
+    background: color-mix(in oklab, var(--well) 60%, transparent);
+  }
+  .k-table .k-foot {
+    position: sticky;
+    left: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 12px 22px;
+    border-top: 1px solid var(--line);
+    color: var(--mute);
+    font-size: 14px;
+  }
+
+  /* ── form controls ── */
+  .k-input {
+    width: 100%;
+    height: 42px;
+    padding: 0 14px;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    background: var(--card);
+    color: var(--ink);
+    outline: 0;
+    transition: border-color 0.15s;
+  }
+  textarea.k-input {
+    height: auto;
+    padding: 11px 14px;
+    line-height: 1.5;
+  }
+  .k-input::placeholder {
+    color: var(--mute);
+    opacity: 0.75;
+  }
+  .k-input:focus,
+  .k-input[aria-expanded='true'] {
+    border-color: var(--ink);
+  }
+  .k-input[aria-invalid='true'] {
+    border-color: var(--bad);
+  }
+  .k-dropdown {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 550;
+    text-align: left;
+  }
+  .k-dropdown > svg {
+    width: 16px;
+    height: 16px;
+    color: var(--mute);
+    transition: transform 0.18s var(--ease-out);
+  }
+  .k-dropdown[aria-expanded='true'] > svg {
+    transform: rotate(180deg);
+  }
+  .k-dropdown:focus-visible {
+    border-color: var(--ink);
+  }
+  .k-dropdown[data-pill] {
+    width: auto;
+    max-width: 260px;
+    height: 38px;
+    border-radius: 19px;
+    padding: 0 12px 0 16px;
+    font-size: 14px;
+  }
+  .k-check {
+    appearance: none;
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 21px;
+    height: 21px;
+    margin: 0;
+    border: 1.5px solid var(--edge);
+    border-radius: 7px;
+    background: var(--card);
+    cursor: pointer;
+    transition:
+      background-color 0.12s,
+      border-color 0.12s;
+  }
+  .k-check[type='radio'] {
+    border-radius: 50%;
+  }
+  .k-check::after {
+    content: '';
+    width: 5px;
+    height: 10px;
+    border: solid var(--on);
+    border-width: 0 2.2px 2.2px 0;
+    transform: translateY(-1px) rotate(42deg) scale(0);
+    transition: transform 0.16s var(--ease-out);
+  }
+  .k-check[type='radio']::after {
+    width: 8px;
+    height: 8px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--on);
+    transform: scale(0);
+  }
+  .k-check:checked,
+  .k-check:indeterminate {
+    background: var(--p);
+    border-color: transparent;
+  }
+  .k-check:checked::after {
+    transform: translateY(-1px) rotate(42deg) scale(1);
+  }
+  .k-check[type='radio']:checked::after {
+    transform: scale(1);
+  }
+  .k-check:indeterminate::after {
+    width: 9px;
+    height: 0;
+    border-width: 0 0 2.2px 0;
+    transform: none;
+  }
+  .k-check:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .k-switch {
+    position: relative;
+    flex: none;
+    width: 50px;
+    height: 30px;
+    border-radius: 15px;
+    background: var(--edge);
+    transition: background-color 0.18s;
+  }
+  .k-switch::after {
+    content: '';
+    position: absolute;
+    top: 4px;
+    left: 4px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.18s var(--ease-out);
+  }
+  .k-switch[aria-checked='true'] {
+    background: var(--p);
+  }
+  .k-switch[aria-checked='true']::after {
+    transform: translateX(20px);
+    background: var(--on);
+  }
+  .k-switch:disabled {
+    opacity: 0.45;
+  }
+
+  /* ── floating things ── */
+  .k-pop {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    z-index: 60;
+    min-width: 200px;
+    max-width: calc(100vw - 20px);
+    padding: 8px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--edge);
+    border-radius: 20px;
+    background: var(--card);
+    color: var(--ink);
+    font-size: 15px;
+    transform-origin: 50% 0;
+    transition:
+      opacity 0.14s,
+      transform 0.16s var(--ease-out);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(-5px) scale(0.98);
+    }
+  }
+  .k-pop[data-up] {
+    transform-origin: 50% 100%;
+    @starting-style {
+      transform: translateY(5px) scale(0.98);
+    }
+  }
+  .k-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    border-radius: 13px;
+    font-weight: 600;
+    text-align: left;
+    color: var(--ink);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .k-option > svg {
+    width: 17px;
+    height: 17px;
+  }
+  .k-option:hover,
+  .k-option[data-active],
+  .k-option:focus-visible {
+    background: var(--tint);
+    outline: 0;
+  }
+  .k-option[data-t='bad'] {
+    color: var(--bad);
+  }
+  .k-option[aria-disabled='true'] {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  .k-dialog {
+    position: fixed;
+    margin: auto;
+    padding: 0;
+    width: min(var(--w, 560px), calc(100vw - 24px));
+    max-width: none;
+    max-height: min(88dvh, 900px);
+    border: 1px solid var(--edge);
+    border-radius: 28px;
+    background: var(--card);
+    color: var(--ink);
+    outline: 0;
+    transition:
+      opacity 0.16s,
+      transform 0.2s var(--ease-out);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(14px) scale(0.985);
+    }
+  }
+  .k-dialog[open] {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .k-dialog::backdrop {
+    background: #0007;
+    transition: opacity 0.18s;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  .k-dialog[data-size='sm'] {
+    --w: 480px;
+  }
+  .k-dialog[data-size='lg'] {
+    --w: 720px;
+  }
+  .k-dialog[data-size='full'] {
+    --w: 1500px;
+    width: min(var(--w), calc(100vw - 32px));
+    height: calc(100dvh - 32px);
+    max-height: none;
+  }
+  .k-dialog[data-size='drawer'] {
+    margin: 0 0 0 auto;
+    width: min(540px, 100vw);
+    height: 100dvh;
+    max-height: none;
+    border-width: 0 0 0 1px;
+    border-radius: 28px 0 0 28px;
+    transition: transform 0.24s var(--ease-out);
+    @starting-style {
+      opacity: 1;
+      transform: translateX(100%);
+    }
+  }
+  .k-dialog > form {
+    display: contents;
+  }
+  .k-dialog-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    flex: none;
+    padding: 26px 22px 0 28px;
+  }
+  .k-dialog-head h2 {
+    font-size: 24px;
+    letter-spacing: -0.035em;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .k-dialog-body {
+    flex: 1;
+    min-height: 0;
+    padding: 20px 28px 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .k-dialog-body:empty {
+    padding: 0 0 20px;
+  }
+  .k-dialog-foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    flex: none;
+    padding: 0 28px 26px;
+  }
+  .k-ghost {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .k-toasts {
+    position: fixed;
+    inset: auto 0 26px;
+    width: 100%;
+    margin: 0;
+    padding: 0 16px;
+    border: 0;
+    background: none;
+    overflow: visible;
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .k-toast {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    max-width: 100%;
+    min-height: 48px;
+    padding: 8px 22px;
+    border: 1.5px solid #ffffff38;
+    border-radius: 26px;
+    background: #231f20;
+    color: #fff;
+    font-weight: 600;
+    pointer-events: auto;
+    transition:
+      opacity 0.18s,
+      transform 0.22s var(--ease-out);
+    @starting-style {
+      opacity: 0;
+      transform: translateY(16px);
+    }
+  }
+  .k-toast[data-leaving] {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  .k-toast button {
+    margin-right: -12px;
+    padding: 6px 16px;
+    border-radius: 18px;
+    background: #fff;
+    color: #231f20;
+    font-weight: 700;
+  }
+
+  /* ── setup steps ── */
+  .k-step {
+    display: flex;
+    gap: 15px;
+    padding: 18px 0;
+    border-top: 1px solid var(--line);
+  }
+  .k-step > div {
+    min-width: 0;
+    flex: 1;
+  }
+  .k-dot {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 26px;
+    height: 26px;
+    border: 1.5px solid var(--edge);
+    border-radius: 50%;
+  }
+  .k-dot svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 3;
+    animation: k-pop 0.24s var(--ease-out) backwards;
+  }
+  .k-dot[data-t='done'] {
+    background: var(--okb);
+    color: var(--ok);
+    border-color: transparent;
+  }
+  .k-dot[data-t='bad'] {
+    background: var(--badb);
+    color: var(--bad);
+    border-color: transparent;
+  }
+  .k-dot[data-t='now'] {
+    border: 7px solid var(--p);
+  }
+
+  /* ── bars that grow, checks that pop ── */
+  .k-grow {
+    transform-origin: 50% 100%;
+    animation: k-grow 0.24s var(--ease-out) backwards;
+  }
+  /* The letter slides out of the envelope once. */
+  .k-letter {
+    animation: k-letter 0.5s 0.1s var(--ease-out) backwards;
+  }
+  .k-rise {
+    animation: k-rise 0.2s var(--ease-out) backwards;
+  }
+}
+
+@keyframes k-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes k-letter {
+  from {
+    transform: translateY(46px);
+  }
+}
+@keyframes k-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+@keyframes k-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes k-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (max-width: 900px) {
+  .k-dialog-head {
+    padding: 22px 16px 0 20px;
+  }
+  .k-dialog-body {
+    padding: 18px 20px 20px;
+  }
+  .k-dialog-foot {
+    padding: 0 20px 20px;
+  }
+  .k-dialog[data-size='drawer'] {
+    border-radius: 0;
+  }
+  .k-panel {
+    padding: 24px 20px;
+    border-radius: 24px;
+  }
+  .k-card {
+    padding: 20px 18px;
+  }
+  .k-table th,
+  .k-table td {
+    padding-inline: 16px;
+  }
+}
+/* iOS zooms the page into any field smaller than 16px. */
+@media (pointer: coarse) {
+  .k-input {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  *::backdrop {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* Inbound email bodies render inline (sanitized, no iframe). These give
@@ -48,20 +1135,21 @@ h3 {
   /* A containing block for fixed descendants, clipped: hostile mail can't
    * paint outside its own box (see lib/email-view.tsx). */
   contain: paint;
-  font-size: 13.5px;
-  line-height: 1.65;
-  color: var(--color-ink);
+  font-size: 16px;
+  line-height: 1.62;
+  color: var(--ink);
   overflow-wrap: break-word;
 }
 .email-body p {
-  margin: 0 0 0.9em;
+  margin: 0 0 0.85em;
 }
 .email-body p:last-child {
   margin-bottom: 0;
 }
 .email-body a {
-  color: var(--color-accent-deep);
+  color: inherit;
   text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .email-body img {
   max-width: 100%;
@@ -72,9 +1160,9 @@ h3 {
 }
 .email-body blockquote {
   margin: 0.6em 0;
-  border-left: 3px solid var(--color-line);
+  border-left: 3px solid var(--line);
   padding-left: 12px;
-  color: var(--color-ink-soft);
+  color: var(--mute);
 }
 .email-body pre {
   white-space: pre-wrap;
@@ -95,11 +1183,11 @@ h3 {
 .email-body h3,
 .email-body h4 {
   margin: 0.9em 0 0.45em;
-  font-weight: 600;
+  font-weight: 650;
   font-size: 1.1em;
 }
 .email-body hr {
   margin: 1em 0;
   border: 0;
-  border-top: 1px solid var(--color-line-soft);
+  border-top: 1px solid var(--line);
 }

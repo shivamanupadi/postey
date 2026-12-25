@@ -1,12 +1,30 @@
 /**
  * Shared pieces of the three wizard flows - /deploy (install), /update, and
  * /destroy. Each flow is its own full-page route (no marketing chrome); what
- * lives here is the design system (shell, cards, buttons, token field, step
- * list), the wizard session/connect logic, and the SSE plumbing they share.
- * Same architecture as Traks' wizards, in Postey's cream + coral theme.
+ * lives here is the look (shell, panels, buttons, fields, plan), the wizard
+ * session/connect logic, and the SSE plumbing they share.
  */
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { ArrowLeft, Check, ExternalLink, Loader2, XCircle } from 'lucide-react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+  type ReactNode,
+} from 'react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronDown,
+  Cloud,
+  ExternalLink,
+  Loader2,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
+import { EnvelopeArt, Wordmark } from '../site/chrome';
+import './wizard.css';
 
 /* ── pre-filled Cloudflare token URL ────────────────────────────── */
 
@@ -111,31 +129,31 @@ export function useRunPoller(
   return { start, stop };
 }
 
-/** The provision plan, in engine order. Shown up-front so users see the whole
- *  runway, not a log that grows line by line. Labels match the engine's so
- *  live events merge onto their planned rows. */
+/** The provision plan, in engine order, shown up-front so people see every
+ *  step before it starts. Rows match the engine's events by stepId; the wording
+ *  here is ours, in plain words. */
 export const PROVISION_PLAN: { stepId: string; label: string }[] = [
-  { stepId: 'preflight', label: 'Check account readiness' },
-  { stepId: 'd1', label: 'Create D1 database' },
-  { stepId: 'db-migrations', label: 'Apply database migrations' },
-  { stepId: 'seed-domain', label: 'Register the sending domain' },
-  { stepId: 'bucket', label: 'Create R2 bodies bucket' },
-  { stepId: 'events-queue', label: 'Create delivery-events queue' },
-  { stepId: 'send-worker', label: 'Deploy send worker' },
-  { stepId: 'event-subscription', label: 'Subscribe to delivery events' },
-  { stepId: 'assets', label: 'Upload dashboard assets' },
-  { stepId: 'api-worker', label: 'Deploy dashboard worker' },
-  { stepId: 'inbound-worker', label: 'Deploy inbound worker' },
-  { stepId: 'smoke', label: 'Verify the deployment' },
-  { stepId: 'claim', label: 'Secure the first sign-up' },
+  { stepId: 'preflight', label: 'Check your account' },
+  { stepId: 'd1', label: 'Create the database' },
+  { stepId: 'db-migrations', label: 'Prepare the database' },
+  { stepId: 'seed-domain', label: 'Add your sending domain' },
+  { stepId: 'bucket', label: 'Create the storage bucket' },
+  { stepId: 'events-queue', label: 'Create the events queue' },
+  { stepId: 'send-worker', label: 'Deploy the send Worker' },
+  { stepId: 'event-subscription', label: 'Turn on delivery updates' },
+  { stepId: 'assets', label: 'Upload the dashboard' },
+  { stepId: 'api-worker', label: 'Deploy the dashboard Worker' },
+  { stepId: 'inbound-worker', label: 'Deploy the inbound Worker' },
+  { stepId: 'smoke', label: 'Check everything works' },
+  { stepId: 'claim', label: 'Make your sign-up code' },
 ];
 
 export const DESTROY_PLAN: { stepId: string; label: string }[] = [
-  { stepId: 'workers', label: 'Delete workers' },
-  { stepId: 'subscription-teardown', label: 'Delete delivery-event subscription' },
-  { stepId: 'queue-teardown', label: 'Delete queues' },
-  { stepId: 'bucket-teardown', label: 'Empty and delete bodies bucket' },
-  { stepId: 'storage-teardown', label: 'Delete database' },
+  { stepId: 'workers', label: 'Delete the Workers' },
+  { stepId: 'subscription-teardown', label: 'Delete delivery updates' },
+  { stepId: 'queue-teardown', label: 'Delete the queues' },
+  { stepId: 'bucket-teardown', label: 'Empty and delete the bucket' },
+  { stepId: 'storage-teardown', label: 'Delete the database' },
 ];
 
 /* ── plumbing ───────────────────────────────────────────────────── */
@@ -197,157 +215,206 @@ export async function readSse(
 
 /* ── shell ──────────────────────────────────────────────────────── */
 
+/** The page around every wizard phase. `progress` hides on the intro and on
+ *  screens that are not a step. */
 export function WizardShell({
   title,
   subtitle,
   link,
   progress,
-  danger = false,
+  heading = true,
   children,
 }: {
   title: string;
   subtitle: string;
-  /** Optional quiet link under the subtitle (e.g. release notes). */
+  /** Optional quiet link in the header (e.g. release notes). */
   link?: { href: string; label: string };
-  progress: { current: number; total: number };
-  danger?: boolean;
+  progress?: { current: number; total: number };
+  /** False when the phase draws its own page heading. */
+  heading?: boolean;
   children: ReactNode;
 }): ReactElement {
   return (
-    <div className="min-h-screen bg-paper px-4 py-10">
-      {/* dot grid, fading out down the page */}
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-0"
-        style={{
-          backgroundImage: 'radial-gradient(circle, rgba(255,77,109,0.08) 1px, transparent 1px)',
-          backgroundSize: '26px 26px',
-          maskImage: 'linear-gradient(to bottom, black 0%, transparent 65%)',
-          WebkitMaskImage: 'linear-gradient(to bottom, black 0%, transparent 65%)',
-        }}
-      />
-      <a
-        href="/"
-        className="fixed left-4 top-4 z-10 inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[12.5px] font-semibold text-ink-soft transition hover:bg-white hover:text-ink hover:shadow-sm"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        postey.app
-      </a>
-      <div className="relative">
-        <div className="mb-7 flex flex-col items-center">
-          <a
-            href="/"
-            aria-label="Back to postey.app"
-            className="transition-transform hover:scale-105"
-          >
-            <img src="/logo.svg" alt="Postey" className="h-10 w-10" />
+    <div className="wz auto-dark">
+      <header>
+        <a href="/" aria-label="Back to postey.app" className="flex items-center gap-2.5">
+          <img src="/logo.svg" alt="" width="28" height="28" />
+          <Wordmark />
+        </a>
+        <span className="flex-1" />
+        {link && (
+          <a href={link.href} className="wz-link">
+            {link.label}
           </a>
-          <h1 className="display mt-3 font-display text-[27px] text-ink">{title}</h1>
-          <p className="mt-1 text-[13.5px] text-ink-soft">{subtitle}</p>
-          {link && (
-            <a
-              href={link.href}
-              className="mt-2 text-[12px] font-medium text-ink-soft underline decoration-line underline-offset-[3px] transition hover:text-ink"
-            >
-              {link.label}
-            </a>
-          )}
-        </div>
-        <div className="mb-8 flex items-center justify-center gap-2" aria-hidden>
-          {Array.from({ length: progress.total }, (_, i) => (
-            <span
-              key={i}
-              className={`h-[4px] rounded-full transition-all duration-300 ${
-                i === progress.current
-                  ? `w-10 ${danger ? 'bg-red-600' : 'bg-accent'}`
-                  : i < progress.current
-                    ? 'w-5 bg-ink/30'
-                    : 'w-5 bg-line'
-              }`}
-            />
-          ))}
-        </div>
+        )}
+        {progress && (
+          <>
+            <span className="whitespace-nowrap text-[15px] text-mute">
+              Step {progress.current + 1} of {progress.total}
+            </span>
+            <span className="wz-dots" aria-hidden="true">
+              {Array.from({ length: progress.total }, (_, i) => (
+                <i key={i} className={i <= progress.current ? 'on' : ''} />
+              ))}
+            </span>
+          </>
+        )}
+      </header>
+      <main>
+        {heading && (
+          <div className="wz-title">
+            <h1>{title}</h1>
+            <p>{subtitle}</p>
+          </div>
+        )}
         {children}
-      </div>
+      </main>
     </div>
   );
 }
 
+/** The Melon panel: page start, and the finish line. */
+export function Hero({
+  title,
+  body,
+  big = false,
+  children,
+}: {
+  title: string;
+  body: ReactNode;
+  /** The intro: carries the page's h1 and the larger drawing. */
+  big?: boolean;
+  children?: ReactNode;
+}): ReactElement {
+  const Title = big ? 'h1' : 'h2';
+  return (
+    <div className={`wz-hero col ${big ? 'big' : ''}`}>
+      <EnvelopeArt className="wz-env" />
+      <Title>{title}</Title>
+      <p>{body}</p>
+      {children && <div className="mt-7 flex flex-wrap gap-2.5">{children}</div>}
+    </div>
+  );
+}
+
+/** One narrow panel, for messages outside the steps. */
 export function Card({
   children,
   footer,
-  wide = false,
 }: {
   children: ReactNode;
   footer?: ReactNode;
-  wide?: boolean;
 }): ReactElement {
   return (
-    <div
-      className={`mx-auto w-full ${wide ? 'max-w-[640px]' : 'max-w-[560px]'} rounded-[20px] border border-line-soft bg-white shadow-[0_12px_40px_-16px_rgba(30,25,18,0.18)]`}
-    >
-      <div className="p-7">{children}</div>
-      {footer && (
-        <div className="flex items-center justify-end gap-3 border-t border-line-soft px-7 py-4">
-          {footer}
-        </div>
-      )}
+    <div className="wz-card">
+      <div className="wz-main">{children}</div>
+      {footer && <div className="wz-foot">{footer}</div>}
     </div>
   );
 }
 
-export function CardTitle({ title, sub }: { title: string; sub?: string }): ReactElement {
+/** Rail on the left (what is being installed, and the plan), the phase on the
+ *  right with its buttons along the bottom. */
+export function SplitShell({
+  rail,
+  footer,
+  children,
+}: {
+  rail: ReactNode;
+  footer?: ReactNode;
+  children: ReactNode;
+}): ReactElement {
   return (
-    <>
-      <h2 className="mb-1 text-[17px] font-semibold tracking-tight text-ink">{title}</h2>
-      {sub && <p className="mb-5 text-[13px] leading-relaxed text-ink-soft">{sub}</p>}
-    </>
+    <div className="wz-card split">
+      <aside>{rail}</aside>
+      <section>
+        <div className="wz-main">{children}</div>
+        {footer && <div className="wz-foot">{footer}</div>}
+      </section>
+    </div>
+  );
+}
+
+export function PhaseTitle({ title, sub }: { title: ReactNode; sub?: ReactNode }): ReactElement {
+  return (
+    <div className="mb-6">
+      <h2 className="text-[28px]">{title}</h2>
+      {sub && <p className="mt-2 text-mute">{sub}</p>}
+    </div>
+  );
+}
+
+/** What a running or finished phase shows: a symbol, a line, a sentence. */
+export function Centered({
+  icon: Icon,
+  title,
+  busy = false,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  busy?: boolean;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <div className="wz-mid">
+      <span className={`wz-orb ${busy ? 'busy' : ''}`}>
+        <Icon strokeWidth={1.8} />
+      </span>
+      {/* Announced as the steps change. */}
+      <h2 key={title} aria-live="polite" className="wz-swap text-[28px]">
+        {title}
+      </h2>
+      <div className="mt-2.5 text-mute">{children}</div>
+    </div>
+  );
+}
+
+/** Two short lists side by side. */
+export function TwoLists({
+  lists,
+}: {
+  lists: { icon: LucideIcon; title: string; items: string[] }[];
+}): ReactElement {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {lists.map(({ icon: Icon, title, items }) => (
+        <div key={title} className="rounded-[22px] border border-line p-5">
+          <Icon className="h-[22px] w-[22px]" strokeWidth={1.8} />
+          <h3 className="mt-3 text-[17px] !tracking-tight">{title}</h3>
+          <ul className="mt-2 grid gap-1.5 text-[15px] text-mute">
+            {items.map((i) => (
+              <li key={i}>{i}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
   );
 }
 
 /* ── buttons ────────────────────────────────────────────────────── */
 
-export function PrimaryButton({
-  children,
-  onClick,
-  disabled,
-  busy,
-}: {
+type ButtonProps = {
   children: ReactNode;
   onClick: () => void;
   disabled?: boolean;
   busy?: boolean;
-}): ReactElement {
+};
+
+export function PrimaryButton({ children, onClick, disabled, busy }: ButtonProps): ReactElement {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled || busy}
-      className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full bg-ink px-6 text-[13.5px] font-semibold text-white transition-all hover:-translate-y-px hover:bg-black hover:shadow-md disabled:pointer-events-none disabled:opacity-40"
-    >
-      {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+    <button type="button" onClick={onClick} disabled={disabled || busy} className="btn p">
+      {busy && <Loader2 className="spin" />}
       {children}
     </button>
   );
 }
 
-export function DangerButton({
-  children,
-  onClick,
-  disabled,
-  busy,
-}: {
-  children: ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  busy?: boolean;
-}): ReactElement {
+export function DangerButton({ children, onClick, disabled, busy }: ButtonProps): ReactElement {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled || busy}
-      className="inline-flex h-11 cursor-pointer items-center gap-2 rounded-full bg-red-600 px-6 text-[13.5px] font-semibold text-white transition-all hover:-translate-y-px hover:bg-red-700 hover:shadow-md disabled:pointer-events-none disabled:opacity-40"
-    >
-      {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+    <button type="button" onClick={onClick} disabled={disabled || busy} className="btn del">
+      {busy && <Loader2 className="spin" />}
       {children}
     </button>
   );
@@ -363,12 +430,8 @@ export function BackButton({
   label?: string;
 }): ReactElement {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className="mr-auto inline-flex h-11 cursor-pointer items-center gap-1.5 rounded-full px-4 text-[13.5px] font-semibold text-ink-soft transition-colors hover:bg-paper hover:text-ink disabled:pointer-events-none disabled:opacity-40"
-    >
-      <ArrowLeft className="h-4 w-4" />
+    <button type="button" onClick={onClick} disabled={disabled} className="btn mr-auto">
+      <ArrowLeft />
       {label}
     </button>
   );
@@ -376,147 +439,183 @@ export function BackButton({
 
 /* ── notes & fields ─────────────────────────────────────────────── */
 
+export function Note({
+  tone = 'plain',
+  children,
+}: {
+  tone?: 'plain' | 'warn' | 'bad';
+  children: ReactNode;
+}): ReactElement {
+  return <div className={`wz-note ${tone}`}>{children}</div>;
+}
+
 export function ErrorBox({ children }: { children: ReactNode }): ReactElement {
   return (
-    <p className="mb-4 break-words rounded-xl bg-red-50 px-4 py-3 text-[12.5px] leading-relaxed text-red-800 ring-1 ring-red-100">
-      {children}
-    </p>
-  );
-}
-
-export function NoteBox({ children }: { children: ReactNode }): ReactElement {
-  return (
-    <p className="mb-4 rounded-xl bg-paper px-4 py-3 text-[12.5px] leading-relaxed text-ink-soft">
-      {children}
-    </p>
-  );
-}
-
-export function AccentBox({ children }: { children: ReactNode }): ReactElement {
-  return (
-    <div className="mb-4 rounded-xl bg-accent-soft px-4 py-3 text-[12.5px] leading-relaxed text-accent-deep">
+    <div role="alert" className="wz-note bad">
       {children}
     </div>
   );
 }
-
-const inputClass =
-  'h-11 w-full rounded-2xl border-none bg-white px-4 text-[13.5px] text-ink shadow-[inset_0_0_0_1px_#d8d1c8] transition-shadow placeholder:text-ink-soft/50 focus:shadow-[inset_0_0_0_1.5px_#ff4d6d] focus:outline-none';
 
 export function TextField({
   id,
   label,
   help,
+  invalid = false,
   ...props
 }: {
   id: string;
-  label: string;
+  label: ReactNode;
   help?: ReactNode;
+  invalid?: boolean;
 } & React.InputHTMLAttributes<HTMLInputElement>): ReactElement {
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-[12.5px] font-semibold text-ink">
-        {label}
-      </label>
-      <input id={id} {...props} className={inputClass} />
-      {help && <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-soft">{help}</p>}
-    </div>
-  );
-}
-
-export function SelectField({
-  id,
-  label,
-  children,
-  ...props
-}: {
-  id: string;
-  label: string;
-  children: ReactNode;
-} & React.SelectHTMLAttributes<HTMLSelectElement>): ReactElement {
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block text-[12.5px] font-semibold text-ink">
-        {label}
-      </label>
-      <select id={id} {...props} className={`${inputClass} cursor-pointer`}>
-        {children}
-      </select>
-    </div>
-  );
-}
-
-export function TokenField({
-  id,
-  label,
-  help,
-  linkLabel,
-  linkUrl,
-  value,
-  onChange,
-  status,
-  statusDetail,
-  errorHelp,
-}: {
-  id: string;
-  label: string;
-  help: ReactNode;
-  linkLabel: string;
-  linkUrl: string;
-  value: string;
-  onChange: (v: string) => void;
-  status?: 'checking' | 'ok' | 'bad';
-  statusDetail?: string;
-  errorHelp?: ReactNode;
-}): ReactElement {
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block text-[12.5px] font-semibold text-ink">
+      <label htmlFor={id} className="wz-label">
         {label}
       </label>
       <input
         id={id}
-        type="password"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder="Paste the token here"
         autoComplete="off"
-        className={inputClass}
+        spellCheck={false}
+        aria-invalid={invalid || undefined}
+        aria-describedby={help ? `${id}-help` : undefined}
+        {...props}
+        className="wz-input"
       />
-      <div className="mt-1.5 flex items-start justify-between gap-3">
-        <p className="text-[11.5px] leading-relaxed text-ink-soft">
-          {status === 'checking' ? (
-            <span className="inline-flex items-center gap-1.5 text-ink-soft">
-              <Loader2 className="h-3 w-3 animate-spin" /> Checking…
-            </span>
-          ) : status === 'ok' ? (
-            <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
-              <Check className="h-3 w-3" /> {statusDetail ?? 'Looks good'}
-            </span>
-          ) : status === 'bad' ? (
-            <span className="text-red-700">
-              {statusDetail ?? 'Token check failed'}
-              {errorHelp && <span className="mt-0.5 block text-ink-soft">{errorHelp}</span>}
-            </span>
-          ) : (
-            help
-          )}
+      {help && (
+        <p id={`${id}-help`} className={`mt-2 text-[14px] ${invalid ? 'text-bad' : 'text-mute'}`}>
+          {help}
         </p>
-        <a
-          href={linkUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex shrink-0 items-center gap-1 text-[11.5px] font-semibold text-accent underline-offset-2 hover:underline"
-        >
-          {linkLabel}
-          <ExternalLink className="h-3 w-3" />
-        </a>
-      </div>
+      )}
     </div>
   );
 }
 
-/** Mono value with a copy button; optionally rendered as a link. */
+/** A listbox in our own look: arrow keys, Home/End, type to jump, Escape. */
+export function SelectField({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+  placeholder,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  /** Shown while there is nothing to pick. */
+  placeholder: string;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+  const typed = useRef({ text: '', time: 0 });
+  const listId = useId();
+  const current = options.findIndex((o) => o.value === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent): void => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+
+  useEffect(() => {
+    if (open) document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: 'nearest' });
+  }, [open, active, listId]);
+
+  const show = (): void => {
+    if (!options.length) return;
+    setActive(Math.max(current, 0));
+    setOpen(true);
+  };
+  const pick = (i: number): void => {
+    if (options[i]) onChange(options[i].value);
+    setOpen(false);
+  };
+  const onKeyDown = (e: KeyboardEvent): void => {
+    const last = options.length - 1;
+    if (!open) {
+      if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(e.key)) {
+        e.preventDefault();
+        show();
+      }
+      return;
+    }
+    if (e.key === 'Escape' || e.key === 'Tab') return setOpen(false);
+    const to = {
+      ArrowDown: Math.min(active + 1, last),
+      ArrowUp: Math.max(active - 1, 0),
+      Home: 0,
+      End: last,
+    }[e.key];
+    if (to !== undefined) {
+      e.preventDefault();
+      setActive(to);
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      pick(active);
+    } else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) {
+      const t = typed.current;
+      t.text = (e.timeStamp - t.time < 700 ? t.text : '') + e.key.toLowerCase();
+      t.time = e.timeStamp;
+      const hit = options.findIndex((o) => o.label.toLowerCase().startsWith(t.text));
+      if (hit >= 0) setActive(hit);
+    }
+  };
+
+  return (
+    <div ref={root} className="relative">
+      <label id={`${id}-label`} htmlFor={id} className="wz-label">
+        {label}
+      </label>
+      <button
+        id={id}
+        type="button"
+        role="combobox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-labelledby={`${id}-label ${id}`}
+        aria-activedescendant={open ? `${listId}-${active}` : undefined}
+        disabled={!options.length}
+        onClick={() => (open ? setOpen(false) : show())}
+        onKeyDown={onKeyDown}
+        className="wz-input flex items-center justify-between gap-3 text-left"
+      >
+        <span className="truncate">{options[current]?.label ?? placeholder}</span>
+        <ChevronDown
+          className={`h-[18px] w-[18px] shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+      {open && (
+        <ul id={listId} role="listbox" aria-labelledby={`${id}-label`} className="wz-list">
+          {options.map((o, i) => (
+            <li
+              key={o.value}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={o.value === value}
+              className={i === active ? 'on' : ''}
+              onPointerEnter={() => setActive(i)}
+              onClick={() => pick(i)}
+            >
+              <span className="truncate">{o.label}</span>
+              {o.value === value && <Check className="h-[18px] w-[18px] shrink-0" />}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A value with a copy button; optionally rendered as a link. */
 export function CopyField({
   label,
   value,
@@ -537,11 +636,11 @@ export function CopyField({
   };
   return (
     <div>
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{label}</p>
-      <div className="mt-1.5 flex items-center gap-2 rounded-xl bg-paper px-3 py-2.5">
+      <p className="wz-label">{label}</p>
+      <div className="flex items-center gap-2 rounded-[18px] bg-well p-1.5 pl-4">
         {href ? (
           <a
-            className="min-w-0 flex-1 truncate font-mono text-[13px] text-accent underline decoration-accent/40 underline-offset-2 hover:decoration-accent"
+            className="lnk min-w-0 flex-1 truncate font-mono text-[14px]"
             href={href}
             target="_blank"
             rel="noreferrer"
@@ -549,263 +648,129 @@ export function CopyField({
             {value}
           </a>
         ) : (
-          <code className="min-w-0 flex-1 truncate font-mono text-[13px] text-ink">{value}</code>
+          <code className="min-w-0 flex-1 truncate font-mono text-[14px]">{value}</code>
         )}
         <button
           type="button"
           onClick={copy}
-          className={`shrink-0 cursor-pointer rounded-md px-2 py-1 text-xs font-medium transition ${
-            copied
-              ? 'bg-accent-soft text-accent-deep'
-              : 'text-ink-soft hover:bg-paper-deep hover:text-ink'
-          }`}
+          aria-label={copied ? 'Copied' : `Copy ${label.toLowerCase()}`}
+          className="btn sm"
         >
-          {copied ? 'Copied ✓' : 'Copy'}
+          {copied && <Check />}
+          {copied ? 'Copied' : 'Copy'}
         </button>
       </div>
-      {hint && <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-soft">{hint}</p>}
+      {hint && <p className="mt-2 text-[14px] text-mute">{hint}</p>}
     </div>
   );
 }
 
-/* ── step list ──────────────────────────────────────────────────── */
+/* ── rail: what is being installed, and the plan ────────────────── */
 
-type RowStatus = StepEvent['status'] | 'pending';
-
-function StepIcon({ status }: { status: RowStatus }): ReactElement {
-  if (status === 'ok')
-    return <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" strokeWidth={2.4} />;
-  if (status === 'fail') return <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />;
-  if (status === 'start' || status === 'retry')
-    return <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-accent" />;
-  return (
-    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-      <span className="h-1.5 w-1.5 rounded-full bg-line" />
-    </span>
-  );
-}
-
-/** Progress list. With a `plan`, the full runway renders up-front (pending rows
- *  dimmed) and live events light rows up as they arrive; without one it renders
- *  events in arrival order. */
-export function StepList({
-  steps,
-  plan,
-}: {
-  steps: StepEvent[];
-  plan?: { stepId: string; label: string }[];
-}): ReactElement {
-  const seen = collapseSteps(steps);
-  const byId = new Map(seen.map((s) => [s.stepId, s]));
-  const rows: { stepId: string; label: string; status: RowStatus; detail?: string }[] = [];
-  if (plan) {
-    for (const p of plan) {
-      const ev = byId.get(p.stepId);
-      rows.push(
-        ev
-          ? { stepId: ev.stepId, label: ev.label, status: ev.status, detail: ev.detail }
-          : { stepId: p.stepId, label: p.label, status: 'pending' }
-      );
-    }
-    for (const ev of seen) {
-      if (!plan.some((p) => p.stepId === ev.stepId)) {
-        rows.push({ stepId: ev.stepId, label: ev.label, status: ev.status, detail: ev.detail });
-      }
-    }
-  } else {
-    for (const ev of seen) {
-      rows.push({ stepId: ev.stepId, label: ev.label, status: ev.status, detail: ev.detail });
-    }
-  }
-  const done = rows.filter((r) => r.status === 'ok').length;
-
-  return (
-    <div>
-      {plan && (
-        <div className="mb-4">
-          <p className="text-[11.5px] font-medium text-ink-soft">
-            {done} of {rows.length} steps complete
-          </p>
-          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-paper-deep">
-            <div
-              className="h-full rounded-full bg-accent transition-[width] duration-500"
-              style={{ width: `${Math.round((done / Math.max(rows.length, 1)) * 100)}%` }}
-            />
-          </div>
-        </div>
-      )}
-      <div className="space-y-0.5">
-        {rows.map((s) => (
-          <div key={s.stepId} className="flex items-start gap-2.5 py-1">
-            <StepIcon status={s.status} />
-            <div className="min-w-0">
-              <p
-                className={`text-[13px] ${
-                  s.status === 'fail'
-                    ? 'font-medium text-red-700'
-                    : s.status === 'pending'
-                      ? 'text-ink-soft/50'
-                      : s.status === 'ok'
-                        ? 'text-ink-soft'
-                        : 'font-medium text-ink'
-                }`}
-              >
-                {s.label}
-                {s.status === 'retry' && (
-                  <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-[10.5px] font-semibold text-accent-deep">
-                    waiting
-                  </span>
-                )}
-              </p>
-              {s.detail && s.status !== 'ok' && (
-                <p className="mt-0.5 break-words text-[11.5px] leading-relaxed text-ink-soft">
-                  {s.detail}
-                </p>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/* ── split shell: rail (identity + plan) | phase panel ──────────── */
-
-/** Two-panel wizard card: a persistent left rail and a phase panel. */
-export function SplitShell({
-  rail,
-  children,
-}: {
-  rail: ReactNode;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <div className="mx-auto grid w-full max-w-[900px] overflow-hidden rounded-[20px] border border-line-soft bg-white shadow-[0_12px_40px_-16px_rgba(30,25,18,0.18)] md:grid-cols-[330px_1fr]">
-      <aside className="border-b border-line-soft bg-paper px-6 py-6 md:border-b-0 md:border-r">
-        {rail}
-      </aside>
-      <div className="flex min-h-[440px] flex-col p-7">{children}</div>
-    </div>
-  );
-}
+export const seconds = (n: number): string => (n === 1 ? '1 second' : `${n} seconds`);
 
 type RailRow = { stepId: string; label: string; status: StepEvent['status'] | 'pending' };
 
 function railRows(steps: StepEvent[], plan: { stepId: string; label: string }[]): RailRow[] {
-  const byId = new Map(collapseSteps(steps).map((s) => [s.stepId, s]));
-  const rows: RailRow[] = plan.map((p) => {
-    const ev = byId.get(p.stepId);
-    return { stepId: p.stepId, label: p.label, status: ev?.status ?? 'pending' };
-  });
-  for (const ev of collapseSteps(steps)) {
-    if (!rows.some((r) => r.stepId === ev.stepId)) {
-      rows.push({ stepId: ev.stepId, label: ev.label, status: ev.status });
-    }
+  const seen = collapseSteps(steps);
+  const byId = new Map(seen.map((s) => [s.stepId, s]));
+  const rows: RailRow[] = plan.map((p) => ({
+    ...p,
+    status: byId.get(p.stepId)?.status ?? 'pending',
+  }));
+  for (const ev of seen) {
+    if (!plan.some((p) => p.stepId === ev.stepId)) rows.push(ev);
   }
   return rows;
 }
 
-function RailStepIcon({ status }: { status: RailRow['status'] }): ReactElement {
-  if (status === 'ok')
-    return (
-      <span className="flex h-[15px] w-[15px] shrink-0 items-center justify-center rounded-full bg-emerald-100">
-        <Check className="h-2.5 w-2.5 text-emerald-700" strokeWidth={3} />
-      </span>
-    );
-  if (status === 'fail')
-    return (
-      <span className="h-[15px] w-[15px] shrink-0 rounded-full bg-red-100 ring-1 ring-red-300" />
-    );
-  if (status === 'start' || status === 'retry')
-    return <Loader2 className="h-[15px] w-[15px] shrink-0 animate-spin text-accent" />;
-  return <span className="h-[15px] w-[15px] shrink-0 rounded-full border-[1.5px] border-line" />;
+function StepMark({ status }: { status: RailRow['status'] }): ReactElement {
+  const done = status === 'ok';
+  return (
+    <span className={`wz-mark ${status}`}>
+      {done && <Check strokeWidth={3} />}
+      {status === 'fail' && <X strokeWidth={3} />}
+      {(status === 'start' || status === 'retry') && <Loader2 className="spin" strokeWidth={2.6} />}
+    </span>
+  );
 }
 
-/** The rail body: identity block on top, the always-visible plan below.
- *  Before the run every step shows pending; during it rows light up in
- *  place with a progress bar; when finished the bar turns green. */
+/** Before a run every step waits; during it they tick off in place under a
+ *  progress bar. On a phone only the bar and the count remain. */
 export function WizardRail({
   name,
   sub,
   meta,
-  planLabel,
   plan,
   steps,
   running,
   finished,
   elapsed = 0,
-  danger = false,
 }: {
   name: string;
   sub?: string;
   meta?: ReactNode;
-  planLabel: string;
   plan: { stepId: string; label: string }[];
   steps: StepEvent[];
   running: boolean;
   finished: boolean;
   elapsed?: number;
-  danger?: boolean;
 }): ReactElement {
   const rows = railRows(steps, plan);
-  const done = rows.filter((r) => r.status === 'ok').length;
+  // A finished run is finished, even if this tab missed some of its events.
+  const done = finished ? rows.length : rows.filter((r) => r.status === 'ok').length;
   const started = running || finished;
   return (
-    <div>
-      <div className="mb-4 border-b border-line-soft pb-4">
-        <p className="font-mono text-[13.5px] font-bold text-ink">{name}</p>
-        {sub && <p className="mt-0.5 font-mono text-[11px] text-ink-soft">{sub}</p>}
-        {meta && <div className="mt-2.5">{meta}</div>}
-      </div>
-      {started ? (
-        <div className="mb-3">
-          <p className="text-[11px] font-semibold text-ink-soft">
-            {done} of {rows.length} steps
-            {elapsed > 0 && <span className="font-normal"> · {elapsed}s</span>}
-          </p>
-          <div className="mt-1.5 h-[5px] overflow-hidden rounded-full bg-paper-deep">
-            <div
-              className={`h-full rounded-full transition-[width] duration-500 ${
-                finished ? 'bg-emerald-600' : danger ? 'bg-red-600' : 'bg-accent'
-              }`}
-              style={{ width: `${Math.round((done / Math.max(rows.length, 1)) * 100)}%` }}
-            />
-          </div>
+    <>
+      <p className="truncate text-[19px] font-semibold tracking-tight">{name}</p>
+      {sub && <p className="truncate text-[15px] text-mute">{sub}</p>}
+      {meta && <div className="mt-2.5 text-[14px] text-mute">{meta}</div>}
+      <p className={`mt-5 text-[14px] text-mute ${started ? '' : 'max-[900px]:hidden'}`}>
+        {started ? `${done} of ${rows.length} steps done` : `${rows.length} steps`}
+        {started && elapsed > 0 && `, ${seconds(elapsed)}`}
+      </p>
+      {started && (
+        <div
+          className="wz-bar"
+          role="progressbar"
+          aria-label="Progress"
+          aria-valuemin={0}
+          aria-valuemax={rows.length}
+          aria-valuenow={done}
+        >
+          <i style={{ transform: `scaleX(${done / Math.max(rows.length, 1)})` }} />
         </div>
-      ) : (
-        <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.08em] text-ink-soft">
-          {planLabel} · {rows.length} steps
-        </p>
       )}
-      <div>
-        {rows.map((r) => (
-          <div
-            key={r.stepId}
-            className={`flex items-center gap-2.5 py-[3px] text-[12px] ${
-              r.status === 'pending'
-                ? 'text-ink-soft/55'
-                : r.status === 'ok'
-                  ? 'text-ink-soft'
-                  : r.status === 'fail'
-                    ? 'font-semibold text-red-700'
-                    : 'font-semibold text-ink'
-            }`}
-          >
-            <RailStepIcon status={r.status} />
-            <span className="min-w-0 truncate">{r.label}</span>
-          </div>
-        ))}
-      </div>
-    </div>
+      <ol className="wz-plan">
+        {rows.map((r) => {
+          const status = finished ? 'ok' : r.status;
+          return (
+            <li key={r.stepId} className={status}>
+              <StepMark status={status} />
+              {r.label}
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }
 
-/** The label of the step currently running (or the last seen one). */
-export function currentStepLabel(steps: StepEvent[]): string {
+/** The step running now (or the last one seen), named as in the plan. */
+export function currentStep(
+  steps: StepEvent[],
+  plan: { stepId: string; label: string }[]
+): { label: string; detail?: string } {
   const rows = collapseSteps(steps);
-  const live = [...rows].reverse().find((r) => r.status === 'start' || r.status === 'retry');
-  return live?.label ?? (rows.length ? rows[rows.length - 1].label : 'Starting');
+  const step =
+    [...rows].reverse().find((r) => r.status === 'start' || r.status === 'retry') ??
+    rows[rows.length - 1];
+  if (!step) return { label: 'Starting' };
+  return {
+    label: plan.find((p) => p.stepId === step.stepId)?.label ?? step.label,
+    // A retry says what it is waiting for; other details are only for failures.
+    detail: step.status === 'retry' ? step.detail : undefined,
+  };
 }
 
 /* ── connect logic shared by every flow ─────────────────────────── */
@@ -903,8 +868,8 @@ export function useConnect(flow: Flow, sessionId: string | undefined): Connect {
     } else {
       setOauthError(
         err === 'access_denied'
-          ? 'Cloudflare sign-in was cancelled. Try again, or paste a token instead.'
-          : 'Cloudflare sign-in failed. Try again, or paste a token instead.'
+          ? 'Cloudflare sign-in was cancelled. Try again, or use a token instead.'
+          : 'Cloudflare sign-in failed. Try again, or use a token instead.'
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -940,8 +905,8 @@ export function useConnect(flow: Flow, sessionId: string | undefined): Connect {
   };
 }
 
-/** Shared connect screen body: sign-in button / signed-in chip / token field
- *  + account picker. Flow screens compose this inside their own Card. */
+/** Shared connect screen body: sign-in button / signed-in row / token field,
+ *  and the account picker. Flow screens put it inside their own panel. */
 export function ConnectSection({
   connect,
   onAccountChange,
@@ -953,111 +918,105 @@ export function ConnectSection({
   const [tokenOpen, setTokenOpen] = useState(false);
   const showToken = !c.oauthSignedIn && (!c.oauthEnabled || tokenOpen || c.token !== '');
   return (
-    <div className="space-y-5">
+    <div className="grid gap-6">
       {c.oauthSignedIn ? (
-        <div className="flex items-center justify-between gap-3 rounded-2xl bg-paper px-4 py-3.5">
-          <p className="flex items-center gap-2.5 text-[13px] font-semibold text-ink">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100">
-              <Check className="h-4 w-4 text-emerald-700" strokeWidth={2.4} />
-            </span>
-            {c.cfEmail ? `Signed in as ${c.cfEmail}` : 'Signed in with Cloudflare'}
-          </p>
-          <p className="text-[11.5px] text-ink-soft">
+        <div className="flex items-center gap-4 rounded-[22px] border border-line p-4">
+          <span className="wz-mark ok !h-10 !w-10">
             {c.tokenStatus === 'checking' ? (
-              <span className="inline-flex items-center gap-1.5">
-                <Loader2 className="h-3 w-3 animate-spin" /> Checking access…
-              </span>
-            ) : c.tokenStatus === 'ok' ? (
-              c.tokenDetail
-            ) : c.tokenStatus === 'bad' ? (
-              <span className="text-red-700">{c.tokenDetail}</span>
-            ) : null}
+              <Loader2 className="spin" />
+            ) : (
+              <Check strokeWidth={2.6} />
+            )}
+          </span>
+          <p className="min-w-0 leading-snug" aria-live="polite">
+            <b className="block break-words">
+              {c.cfEmail ? `Signed in as ${c.cfEmail}` : 'Signed in to Cloudflare'}
+            </b>
+            <span className={`text-[15px] ${c.tokenStatus === 'bad' ? 'text-bad' : 'text-mute'}`}>
+              {c.tokenStatus === 'checking' ? 'Checking access…' : c.tokenDetail}
+            </span>
           </p>
         </div>
       ) : c.oauthEnabled ? (
         <div>
-          <button
-            onClick={c.signInWithCloudflare}
-            className="flex h-12 w-full cursor-pointer items-center justify-center gap-2.5 rounded-2xl bg-accent text-[14px] font-semibold text-white transition-all hover:-translate-y-px hover:bg-accent-deep hover:shadow-md"
-          >
-            <CloudGlyph />
+          <button type="button" onClick={c.signInWithCloudflare} className="btn d big">
+            <Cloud />
             Sign in with Cloudflare
           </button>
-          {!showToken ? (
-            <p className="mt-2 text-center text-[11.5px] text-ink-soft">
-              Approve once on Cloudflare&rsquo;s consent screen and you&rsquo;re back here.{' '}
-              <button
-                onClick={() => setTokenOpen(true)}
-                className="cursor-pointer font-semibold text-ink underline-offset-2 hover:underline"
-              >
+          <p className="mt-3 text-[15px] text-mute">
+            Cloudflare lists every permission. Approve once and you’re back here.{' '}
+            {!showToken && (
+              <button type="button" onClick={() => setTokenOpen(true)} className="lnk">
                 Use a token instead
               </button>
-            </p>
-          ) : (
-            <p className="mt-1.5 text-[11.5px] leading-relaxed text-ink-soft">
-              Opens Cloudflare&rsquo;s consent screen listing every permission. Approve once and
-              you&rsquo;re back here.
-            </p>
-          )}
+            )}
+          </p>
         </div>
       ) : null}
       {showToken && (
-        <TokenField
-          id="installer-token"
-          label="Cloudflare API token"
-          help={
-            <>
-              Lets Postey act on the Workers, database, queues, and bucket in your account. The
-              pre-filled link selects most permissions - add{' '}
-              <strong className="text-ink">Email Sending: Edit</strong> by hand before creating.
-            </>
-          }
-          linkLabel="Create token (pre-filled)"
-          linkUrl={INSTALLER_TOKEN_URL}
-          value={c.token}
-          onChange={(v) => {
-            c.setToken(v);
-            c.setTokenStatus(undefined);
-          }}
-          status={c.tokenStatus}
-          statusDetail={c.tokenDetail}
-          errorHelp="Recreate it with the pre-filled link, keep the pre-selected permissions, add Email Sending: Edit, then Create Token and copy the full value."
-        />
+        <div>
+          <TextField
+            id="installer-token"
+            label="Cloudflare API token"
+            type="password"
+            value={c.token}
+            onChange={(e) => {
+              c.setToken(e.target.value);
+              c.setTokenStatus(undefined);
+            }}
+            placeholder="Paste the token here"
+            invalid={c.tokenStatus === 'bad'}
+            help={
+              <span aria-live="polite">
+                {c.tokenStatus === 'checking' ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="spin h-3.5 w-3.5" /> Checking access…
+                  </span>
+                ) : c.tokenStatus === 'ok' ? (
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-ok">
+                    <Check className="h-4 w-4" /> {c.tokenDetail}
+                  </span>
+                ) : c.tokenStatus === 'bad' ? (
+                  <>
+                    {c.tokenDetail}
+                    <span className="mt-1 block text-mute">
+                      Make it again with the button below. Keep the permissions that are already
+                      picked, add Email Sending: Edit, then copy the whole value.
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    The button below fills in most permissions. Add{' '}
+                    <b className="text-ink">Email Sending: Edit</b> by hand before you create it.
+                  </>
+                )}
+              </span>
+            }
+          />
+          <a
+            href={INSTALLER_TOKEN_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn sm mt-4"
+          >
+            Create a token
+            <ExternalLink />
+          </a>
+        </div>
       )}
       {c.accounts.length > 1 && (
         <SelectField
           id="wizard-account"
           label="Cloudflare account"
+          placeholder="No accounts"
           value={c.accountId}
-          onChange={(e) => {
-            c.setAccountId(e.target.value);
-            onAccountChange?.(e.target.value);
+          options={c.accounts.map((a) => ({ value: a.id, label: a.name }))}
+          onChange={(v) => {
+            c.setAccountId(v);
+            onAccountChange?.(v);
           }}
-        >
-          {c.accounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </SelectField>
+        />
       )}
     </div>
-  );
-}
-
-function CloudGlyph(): ReactElement {
-  // lucide Cloud, inlined to keep this module's imports minimal.
-  return (
-    <svg
-      className="h-[18px] w-[18px]"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-    </svg>
   );
 }

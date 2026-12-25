@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+export * from './mail';
+
 /* ── ids ─────────────────────────────────────────────────────────── */
 
 export function newId(prefix: string): string {
@@ -237,7 +239,17 @@ export function replyThreadHeaders(inbound: {
   push(inbound.message_id_header);
   if (chain.length === 0) return undefined;
   // Keep the root and the most recent links if a thread runs absurdly long.
-  const refs = chain.length > 30 ? [chain[0], ...chain.slice(-29)] : chain;
+  // Cloudflare refuses a header value over 2,048 bytes, so the newest links
+  // that fit are kept after the root.
+  const refs = [chain[0]];
+  let size = chain[0].length;
+  const recent: string[] = [];
+  for (const link of chain.slice(1).reverse()) {
+    if (recent.length === 29 || size + link.length + 1 > 2000) break;
+    recent.unshift(link);
+    size += link.length + 1;
+  }
+  refs.push(...recent);
   return {
     ...(inbound.message_id_header
       ? { 'In-Reply-To': angle(inbound.message_id_header.trim()) }
@@ -305,7 +317,9 @@ export async function signWebhook(secret: string, body: string): Promise<string>
  * dashboard tabs. The dashboard treats it as a hint to refetch, never as
  * data. */
 export interface InboxLiveEvent {
-  type: 'inbox.message';
+  /** inbox.message: mail was stored. mail.changed: it was moved, read or
+   *  starred. mail.sent / mail.failed: a waiting send finished. */
+  type: 'inbox.message' | 'mail.changed' | 'mail.sent' | 'mail.failed';
   id: string;
   address_id: string;
   thread_id: string;

@@ -1,13 +1,24 @@
-import { lazy, Suspense, useState, type ReactElement, type ReactNode } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Paperclip } from 'lucide-react';
+import { ArrowLeft, Download, List, Paperclip } from 'lucide-react';
 import { api, ApiError, fmtTime, fmtSize } from '@/lib/api';
-import { EmptyState, PageHead } from '@/lib/kit';
-import { Sticker } from '@/lib/stickers';
-import { Badge, Card, Segmented, Skeleton, Table, useCopy } from '@/lib/ui';
-
-const CodeEditor = lazy(() => import('@/lib/code-editor'));
+import {
+  Card,
+  CodeBlock,
+  CopyButton,
+  Empty,
+  KV,
+  Mono,
+  Note,
+  Page,
+  PageHead,
+  Seg,
+  Skeleton,
+  StatusTag,
+  buttonLook,
+  statusWord,
+} from '@/lib/ui';
 
 export const Route = createFileRoute('/emails/$id')({
   component: EmailDetail,
@@ -48,13 +59,14 @@ const metaLine = (raw: string | null): string | null => {
     const parts = Object.entries(m)
       .filter(([, v]) => typeof v === 'string' || typeof v === 'number')
       .map(([k, v]) => (k === 'smtp' || k === 'reason' ? String(v) : `${k}: ${String(v)}`));
-    return parts.length ? parts.join(' · ').slice(0, 160) : null;
+    return parts.length ? parts.join(', ').slice(0, 160) : null;
   } catch {
     return raw.slice(0, 160);
   }
 };
 
-const EVENT_TONE: Record<string, string> = {
+/** The dot next to an event: green for good news, red for bad. */
+const EVENT_DOT: Record<string, string> = {
   delivered: 'bg-ok',
   sent: 'bg-ok',
   queued: 'bg-warn',
@@ -67,40 +79,20 @@ const EVENT_TONE: Record<string, string> = {
   failed: 'bg-bad',
 };
 
-function CopyId({ id }: { id: string }): ReactElement {
-  const { copied, copy } = useCopy();
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        copy(id);
-      }}
-      className={`rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold transition ${
-        copied
-          ? 'border-accent/30 bg-accent-soft text-accent-deep'
-          : 'border-line-soft bg-card text-ink-soft hover:text-ink'
-      }`}
-    >
-      {copied ? 'Copied ✓' : 'Copy id'}
-    </button>
-  );
-}
-
-function Kv({ label, children }: { label: string; children: ReactNode }): ReactElement {
-  return (
-    <>
-      <dt className="whitespace-nowrap text-xs font-medium text-ink-soft">{label}</dt>
-      <dd className="m-0 min-w-0 break-words text-xs text-ink">{children}</dd>
-    </>
-  );
-}
-
 /** Statuses that still change as delivery events arrive. */
 const IN_FLIGHT = new Set(['queued', 'sending', 'sent', 'deferred', 'partial']);
 
+const KINDS: Record<string, string> = { to: 'To', cc: 'Cc', bcc: 'Bcc' };
+
+const back = (
+  <Link to="/emails" {...buttonLook({ variant: 'plain', size: 'sm' })}>
+    <ArrowLeft aria-hidden />
+    Email log
+  </Link>
+);
+
 function EmailDetail(): ReactElement {
   const { id } = Route.useParams();
-  const [view, setView] = useState<'preview' | 'html' | 'text'>('preview');
   const query = useQuery({
     queryKey: ['message', id],
     queryFn: () => api.get<MessageDetail>(`/api/messages/${id}`),
@@ -115,35 +107,25 @@ function EmailDetail(): ReactElement {
   const m = query.data;
   if (!m) {
     const gone = query.error instanceof ApiError && query.error.status === 404;
-    const back = (
-      <Link
-        to="/emails"
-        className="inline-flex items-center gap-1.5 text-accent-deep transition hover:text-ink"
-      >
-        <ArrowLeft aria-hidden className="h-3 w-3" strokeWidth={2.4} /> Emails
-      </Link>
-    );
     return (
-      <div className="mx-auto max-w-5xl space-y-6">
-        <PageHead eyebrow={back} title={gone ? 'Email not found' : 'Email'} />
+      <Page>
+        <div className="mb-4">{back}</div>
         {query.isLoading ? (
-          <div aria-busy className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-            <Skeleton className="h-80 w-full rounded-2xl" />
-            <Skeleton className="h-80 w-full rounded-2xl" />
+          <div aria-busy className="grid gap-3">
+            <Skeleton className="mb-4 h-11 w-3/5" />
+            <Skeleton className="h-80 !rounded-[22px]" />
           </div>
+        ) : gone ? (
+          <Empty icon={<List />} title="No email with this ID">
+            It may be older than the log keeps, or the link was cut short.
+          </Empty>
         ) : (
-          <EmptyState
-            icon={<Sticker name="emails" className="h-8 w-8" />}
-            title={gone ? 'No email with this id' : "Couldn't load this email"}
-          >
-            {gone
-              ? 'It may be older than the log keeps, or the link was cut short.'
-              : query.error instanceof Error
-                ? query.error.message
-                : 'Something went wrong.'}
-          </EmptyState>
+          <Empty
+            error={query.error ?? 'Something went wrong.'}
+            onRetry={() => void query.refetch()}
+          />
         )}
-      </div>
+      </Page>
     );
   }
 
@@ -152,183 +134,110 @@ function EmailDetail(): ReactElement {
     metaLine(
       events.find((e) => e.address?.toLowerCase() === address.toLowerCase())?.meta_json ?? null
     );
+  const list = (json: string): ReactNode => (JSON.parse(json) as string[]).join(', ');
+  const attachments = m.body?.attachments ?? [];
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <Page>
       <PageHead
-        eyebrow={
-          <Link
-            to="/emails"
-            className="inline-flex items-center gap-1.5 text-accent-deep transition hover:text-ink"
-          >
-            <ArrowLeft aria-hidden className="h-3 w-3" strokeWidth={2.4} /> Emails
-          </Link>
-        }
-        title={
-          <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="min-w-0">{m.subject}</span>
-            <Badge status={m.status} />
-          </span>
-        }
+        back={back}
+        title={m.subject || '(no subject)'}
         sub={
-          <span className="flex items-center gap-2 font-mono text-xs">
-            {m.id}
-            <CopyId id={m.id} />
+          <span className="flex flex-wrap items-center gap-2.5">
+            <Mono className="[overflow-wrap:anywhere]">{m.id}</Mono>
+            <CopyButton text={m.id} label="Copy ID" />
           </span>
         }
+        action={<StatusTag status={m.status} />}
       />
-
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
-        {/* main column */}
-        <div className="space-y-4">
-          <Card
-            title="Body"
-            action={
-              <Segmented
-                options={['preview', 'html', 'text'] as const}
-                value={view}
-                onChange={setView}
-              />
-            }
-          >
-            {m.body ? (
-              view === 'preview' && m.body.html ? (
-                <iframe
-                  title="preview"
-                  sandbox=""
-                  srcDoc={m.body.html}
-                  className="h-[440px] w-full rounded-xl border border-line-soft bg-white"
-                />
-              ) : (
-                <div className="overflow-hidden rounded-xl border border-line-soft">
-                  <Suspense
-                    fallback={
-                      <div className="flex h-[440px] items-center justify-center bg-card text-xs text-ink-soft">
-                        Loading…
-                      </div>
-                    }
-                  >
-                    <CodeEditor
-                      value={
-                        view === 'text'
-                          ? (m.body.text ?? '(no text part)')
-                          : (m.body.html ?? '(no html part)')
-                      }
-                      lang={view === 'text' ? 'text' : 'html'}
-                      readOnly
-                      height="440px"
-                    />
-                  </Suspense>
-                </div>
-              )
-            ) : (
-              <p className="py-8 text-center text-sm text-ink-soft">
-                Body not retained for this message.
-              </p>
-            )}
-            {m.error_code && (
-              <p className="mt-3 rounded-xl bg-bad-soft px-3 py-2 font-mono text-xs text-bad">
-                {m.error_code}: {m.error_message}
-              </p>
-            )}
-          </Card>
-
-          <Card title="Recipients">
-            <Table head={['Address', 'Kind', 'Status', 'Detail']}>
-              {m.recipients.map((r) => (
-                <tr key={`${r.kind}-${r.address}`}>
-                  <td className="px-4 py-2.5 font-medium">{r.address}</td>
-                  <td className="px-4 py-2.5 font-mono text-[10.5px] uppercase text-ink-soft">
-                    {r.kind}
-                  </td>
-                  <td className="px-4 py-2.5">
-                    <Badge status={r.status} />
-                  </td>
-                  <td className="px-4 py-2.5 font-mono text-[11px] text-ink-soft">
-                    {r.error ?? latestMetaFor(r.address) ?? '-'}
-                  </td>
-                </tr>
-              ))}
-            </Table>
+      <div className="grid items-start gap-3 min-[1180px]:grid-cols-[1.65fr_1fr]">
+        <div className="grid min-w-0 gap-3">
+          <Body m={m} />
+          <Card title="People">
+            <KV
+              className="mt-1"
+              rows={m.recipients.map((r) => {
+                const detail = r.error ?? latestMetaFor(r.address);
+                return [
+                  <span key="a">
+                    <Mono className="text-ink">{r.address}</Mono>{' '}
+                    <span className="text-sm">{KINDS[r.kind] ?? r.kind}</span>
+                  </span>,
+                  <span key="s" className="grid justify-items-end gap-1">
+                    <StatusTag status={r.status} />
+                    {detail && <span className="text-sm font-normal text-mute">{detail}</span>}
+                  </span>,
+                ];
+              })}
+            />
           </Card>
         </div>
-
-        {/* inspector rail */}
-        <div className="space-y-4 lg:sticky lg:top-6">
-          <Card title="Timeline">
-            <ol className="relative">
-              {events.map((e, i) => (
-                <li key={i} className="relative flex gap-2.5 pb-3.5 last:pb-0">
-                  {i < events.length - 1 && (
-                    <span className="absolute bottom-0 left-[4.5px] top-3.5 w-px bg-line-soft" />
-                  )}
-                  <span
-                    className={`relative z-10 mt-1 h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-card ${EVENT_TONE[e.event] ?? 'bg-line'}`}
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold capitalize text-ink">
-                      {e.event.replaceAll('_', ' ')}
-                    </p>
-                    {metaLine(e.meta_json) && (
-                      <p className="break-words font-mono text-[10.5px] leading-relaxed text-ink-soft">
-                        {metaLine(e.meta_json)}
-                      </p>
+        <div className="grid min-w-0 gap-3">
+          <Card title="What happened">
+            {events.length ? (
+              <ol className="mt-3.5">
+                {events.map((e, i) => (
+                  <li
+                    // From the oldest, so a new event is the only new row.
+                    key={events.length - i}
+                    className="k-rise relative pb-[18px] pl-6 last:pb-0"
+                  >
+                    {i < events.length - 1 && (
+                      <span className="absolute bottom-0 left-[5px] top-4 w-px bg-line" />
                     )}
-                    <p className="text-[10.5px] text-ink-soft/80">{fmtTime(e.created_at)}</p>
-                  </div>
-                </li>
-              ))}
-              {events.length === 0 && (
-                <p className="text-xs text-ink-soft">No events recorded yet.</p>
-              )}
-            </ol>
+                    <span
+                      className={`absolute left-0 top-[5px] h-[11px] w-[11px] rounded-full ${EVENT_DOT[e.event] ?? 'bg-edge'}`}
+                    />
+                    <b className="block">{statusWord(e.event)}</b>
+                    {metaLine(e.meta_json) && (
+                      <span className="block text-mute [overflow-wrap:anywhere]">
+                        {metaLine(e.meta_json)}
+                      </span>
+                    )}
+                    <span className="text-sm text-mute">{fmtTime(e.created_at)}</span>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="mt-1 text-mute">Nothing recorded yet.</p>
+            )}
           </Card>
-
-          <Card title="Envelope">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1.5">
-              <Kv label="From">
-                {m.from_name ? `${m.from_name} <${m.from_email}>` : m.from_email}
-              </Kv>
-              <Kv label="To">{(JSON.parse(m.to_json) as string[]).join(', ')}</Kv>
-              {m.cc_json && <Kv label="Cc">{(JSON.parse(m.cc_json) as string[]).join(', ')}</Kv>}
-              {m.reply_to && <Kv label="Reply-To">{m.reply_to}</Kv>}
-              <Kv label="Subject">{m.subject}</Kv>
-            </dl>
-          </Card>
-
           <Card title="Details">
-            <dl className="grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-1.5">
-              <Kv label="Template">{m.template_id ?? '-'}</Kv>
-              {m.provider_message_id && (
-                <Kv label="Provider id">
-                  <span className="font-mono text-[11px]">{m.provider_message_id}</span>
-                </Kv>
-              )}
-              <Kv label="Attempts">{String(m.attempts)}</Kv>
-              <Kv label="Created">{fmtTime(m.created_at)}</Kv>
-              {m.sent_at && <Kv label="Sent">{fmtTime(m.sent_at)}</Kv>}
-              {m.completed_at && <Kv label="Completed">{fmtTime(m.completed_at)}</Kv>}
-            </dl>
+            <KV
+              className="mt-1"
+              rows={[
+                ['From', m.from_name ? `${m.from_name} <${m.from_email}>` : m.from_email],
+                ['To', list(m.to_json)],
+                m.cc_json ? ['Cc', list(m.cc_json)] : null,
+                m.reply_to ? ['Reply-To', m.reply_to] : null,
+                ['Template', m.template_id ? <Mono>{m.template_id}</Mono> : 'None'],
+                m.provider_message_id
+                  ? ['Cloudflare ID', <Mono>{m.provider_message_id}</Mono>]
+                  : null,
+                ['Attempts', m.attempts],
+                ['Created', fmtTime(m.created_at)],
+                m.sent_at ? ['Sent', fmtTime(m.sent_at)] : null,
+                m.completed_at ? ['Finished', fmtTime(m.completed_at)] : null,
+              ]}
+            />
           </Card>
-
-          {m.body?.attachments && m.body.attachments.length > 0 && (
+          {attachments.length > 0 && (
             <Card title="Attachments">
-              <div className="space-y-2">
-                {m.body.attachments.map((a, i) => (
+              <div className="mt-3 grid gap-2">
+                {attachments.map((a, i) => (
                   <a
                     key={i}
                     href={`/api/messages/${m.id}/attachments/${i}`}
                     download={a.filename}
-                    className="flex items-center gap-2.5 rounded-[10px] border border-line-soft bg-paper px-3 py-2 text-xs transition hover:border-accent/40"
+                    className="flex items-center gap-2.5 rounded-2xl border border-line px-3.5 py-2.5 transition-colors hover:bg-well"
                   >
-                    <Paperclip className="h-3.5 w-3.5 shrink-0 text-ink-soft" />
-                    <span className="min-w-0 flex-1 truncate font-semibold text-accent-deep">
-                      {a.filename}
-                    </span>
-                    <span className="shrink-0 font-mono text-[10px] text-ink-soft">
+                    <Paperclip aria-hidden className="h-4 w-4 text-mute" />
+                    <span className="min-w-0 flex-1 truncate font-semibold">{a.filename}</span>
+                    <span className="text-sm text-mute">
                       {fmtSize(a.size)}
-                      {a.disposition === 'inline' ? ' · inline' : ''}
+                      {a.disposition === 'inline' ? ', in the text' : ''}
                     </span>
+                    <Download aria-hidden className="h-4 w-4 text-mute" />
                   </a>
                 ))}
               </div>
@@ -336,6 +245,63 @@ function EmailDetail(): ReactElement {
           )}
         </div>
       </div>
-    </div>
+    </Page>
+  );
+}
+
+/** What was sent, as it looks and as it's written. */
+function Body({ m }: { m: MessageDetail }): ReactElement {
+  const [view, setView] = useState<'preview' | 'html' | 'text'>('preview');
+  const body = m.body;
+  return (
+    <Card
+      title="Email"
+      action={
+        body && (
+          <Seg
+            label="Show as"
+            size="sm"
+            options={[
+              { value: 'preview', label: 'Preview' },
+              { value: 'html', label: 'HTML' },
+              { value: 'text', label: 'Text' },
+            ]}
+            value={view}
+            onChange={setView}
+          />
+        )
+      }
+    >
+      <div className="mt-4">
+        {!body ? (
+          <p className="text-mute">The text of this email wasn’t kept.</p>
+        ) : view === 'preview' ? (
+          body.html ? (
+            <iframe
+              title="Preview"
+              sandbox=""
+              srcDoc={body.html}
+              className="h-[440px] w-full rounded-2xl border border-line bg-white"
+            />
+          ) : (
+            <pre className="max-h-[440px] overflow-auto whitespace-pre-wrap rounded-2xl border border-line p-[18px] font-sans">
+              {body.text ?? 'This email has no text.'}
+            </pre>
+          )
+        ) : body[view] ? (
+          <CodeBlock code={body[view]} height="440px" />
+        ) : (
+          <p className="text-mute">
+            This email was sent without {view === 'html' ? 'HTML' : 'a plain text version'}.
+          </p>
+        )}
+      </div>
+      {m.error_code && (
+        <Note tone="bad" className="mt-3.5">
+          <Mono>{m.error_code}</Mono>
+          {m.error_message && `: ${m.error_message}`}
+        </Note>
+      )}
+    </Card>
   );
 }

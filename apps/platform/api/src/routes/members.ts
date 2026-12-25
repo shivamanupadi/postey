@@ -102,7 +102,7 @@ async function sendLinkEmail(
       ];
   const html = `<div style="font-family:-apple-system,Segoe UI,sans-serif;font-size:14px;line-height:1.6;color:#111">
 <p>${escapeHtml(lines[0])}</p><p>${escapeHtml(lines[1])}</p>
-<p><a href="${escapeHtml(opts.link)}" style="display:inline-block;background:#ff4d6d;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">${invite ? 'Accept invite' : 'Choose a new password'}</a></p>
+<p><a href="${escapeHtml(opts.link)}" style="display:inline-block;background:#ff9a8a;color:#141416;text-decoration:none;padding:11px 22px;border-radius:22px;font-weight:600">${invite ? 'Accept invite' : 'Choose a new password'}</a></p>
 <p style="color:#64615c;font-size:13px">${escapeHtml(lines[3])}</p>
 <p style="color:#64615c;font-size:12px">Button not working? Paste this into your browser:<br>${escapeHtml(opts.link)}</p></div>`;
   try {
@@ -426,6 +426,11 @@ app.delete('/members/:id', async (c) => {
     c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?1 AND ${guard}`).bind(id),
     c.env.DB.prepare(`DELETE FROM user_tokens WHERE user_id = ?1 AND ${guard}`).bind(id),
     c.env.DB.prepare(`DELETE FROM inbox_access WHERE user_id = ?1 AND ${guard}`).bind(id),
+    // What was only theirs. Their files are swept nightly once no draft
+    // names them.
+    ...['mail_drafts', 'mail_contacts', 'mail_filters', 'mail_blocks', 'user_prefs'].map((table) =>
+      c.env.DB.prepare(`DELETE FROM ${table} WHERE user_id = ?1 AND ${guard}`).bind(id)
+    ),
     c.env.DB.prepare(
       `UPDATE api_keys SET revoked_at = ?2 WHERE user_id = ?1 AND revoked_at IS NULL AND ${guard}`
     ).bind(id, now),

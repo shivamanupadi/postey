@@ -32,6 +32,10 @@ import { mailScope, memberGate } from './lib/access';
 import { runBackup } from './lib/backup';
 import { flagStuckSends, pruneHistory } from './lib/retention';
 import { resumeInboxPurges } from './lib/inbox-purge';
+import { sweepMail } from './lib/mail-jobs';
+import { mailRoute } from './routes/mail';
+import { mailSettingsRoute } from './routes/mail-settings';
+import { wakeHub } from '@postey/shared';
 
 export { InboxHub } from './lib/inbox-hub';
 
@@ -260,6 +264,8 @@ const routes = app
   .route('/api', domainsRoute)
   .route('/api', resourcesRoute)
   .route('/api', inboxRoute)
+  .route('/api', mailRoute)
+  .route('/api', mailSettingsRoute)
   .route('/api', membersRoute)
   .route('/api', accountRoute);
 
@@ -300,6 +306,12 @@ export default {
       flagStuckSends(env)
         .then((n) => n && console.warn(`marked ${n} stuck send(s) failed (E_STUCK)`))
         .catch((err) => console.error('stuck-send sweep failed:', err))
+    );
+    // Old Trash and Spam, unused files; then the clock, in case it stopped.
+    ctx.waitUntil(
+      sweepMail(env)
+        .catch((err) => console.error('mail sweep failed:', err))
+        .then(() => wakeHub(env.INBOX_HUB, Date.now()))
     );
     ctx.waitUntil(sweepAuth(env).catch((err) => console.error('auth sweep failed:', err)));
   },

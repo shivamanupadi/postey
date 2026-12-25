@@ -1,0 +1,408 @@
+/* The setup, update and destroy wizards. */
+.wz {
+  min-height: 100vh;
+  padding: 0 clamp(14px, 4vw, 48px) 56px;
+}
+.wz > * {
+  max-width: 1080px;
+  margin-inline: auto;
+}
+.wz header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 76px;
+}
+.wz-link {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--mute);
+  white-space: nowrap;
+}
+.wz-link:hover {
+  color: var(--ink);
+}
+.wz-dots {
+  display: flex;
+  gap: 5px;
+}
+.wz-dots i {
+  width: 22px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line);
+  transition: background-color 0.3s;
+}
+.wz-dots .on {
+  background: var(--p);
+}
+.wz-title {
+  margin: 26px 0 28px;
+}
+.wz-title h1 {
+  font-size: clamp(36px, 4.8vw, 56px);
+  letter-spacing: -0.05em;
+}
+.wz-title p {
+  margin-top: 8px;
+  color: var(--mute);
+}
+
+/* Melon panel */
+.wz-hero {
+  position: relative;
+  border-radius: 28px;
+  padding: 30px;
+}
+.wz-hero h2 {
+  max-width: 9em;
+  font-size: clamp(30px, 4vw, 42px);
+}
+.wz-hero > p {
+  max-width: 24em;
+  margin-top: 10px;
+}
+.wz-hero .wz-env {
+  position: absolute;
+  right: 22px;
+  top: 22px;
+  width: 128px;
+  transform: rotate(4deg);
+  animation: env-land 0.7s var(--ease) backwards;
+}
+.wz-hero.big {
+  padding: clamp(28px, 5vw, 60px);
+}
+.wz-hero.big h1 {
+  max-width: 6em;
+  font-size: clamp(50px, 8.6vw, 104px);
+  letter-spacing: -0.06em;
+  line-height: 0.96;
+}
+.wz-hero.big > p {
+  margin-top: 20px;
+  font-size: 19px;
+}
+.wz-hero.big .wz-env {
+  right: 6%;
+  top: 50%;
+  width: clamp(190px, 31%, 330px);
+  margin-top: -140px;
+}
+@keyframes env-land {
+  from {
+    opacity: 0;
+    transform: translateY(40px) rotate(-8deg);
+  }
+}
+.wz-points {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(380px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+.wz-points li {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  padding: 20px 22px;
+  background: var(--card);
+}
+.wz-points svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+/* panel */
+.wz-card {
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--card);
+}
+.wz-card.split {
+  display: grid;
+  grid-template-columns: 310px minmax(0, 1fr);
+}
+.wz-card aside {
+  min-width: 0;
+  border-right: 1px solid var(--line);
+  padding: 28px 26px;
+}
+.wz-card section {
+  display: flex;
+  min-width: 0;
+  min-height: 500px;
+  flex-direction: column;
+}
+.wz-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 34px 36px 28px;
+}
+.wz-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding: 18px 26px;
+}
+.wz-mid {
+  max-width: 420px;
+  margin: auto;
+  padding: 24px 0;
+  text-align: center;
+}
+.wz-swap {
+  animation: wz-swap 0.4s var(--ease);
+}
+@keyframes wz-swap {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+.wz-orb {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 26px;
+  border-radius: 50%;
+  background: var(--p);
+  color: var(--on);
+}
+.wz-orb svg {
+  width: 34px;
+  height: 34px;
+}
+/* Two rings leave the symbol while work goes on. */
+.wz-orb.busy::before,
+.wz-orb.busy::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--p);
+  animation: wz-ring 2.4s ease-out infinite;
+}
+.wz-orb.busy::after {
+  animation-delay: 1.2s;
+}
+@keyframes wz-ring {
+  to {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+/* plan */
+.wz-bar {
+  height: 6px;
+  margin-top: 10px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--line);
+}
+.wz-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--p);
+  transform-origin: left;
+  transition: transform 0.6s var(--ease);
+}
+.wz-plan {
+  display: grid;
+  gap: 11px;
+  margin-top: 18px;
+  font-size: 15px;
+}
+.wz-plan li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--mute);
+}
+.wz-plan .start,
+.wz-plan .retry,
+.wz-plan .fail {
+  font-weight: 600;
+  color: var(--ink);
+}
+.wz-plan .fail {
+  color: var(--bad);
+}
+.wz-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid var(--edge);
+  border-radius: 50%;
+}
+.wz-mark svg {
+  width: 55%;
+  height: 55%;
+}
+.wz-mark.ok {
+  border: 0;
+  background: var(--p);
+  color: var(--on);
+}
+.wz-plan .wz-mark.ok {
+  animation: wz-tick 0.4s cubic-bezier(0.3, 1.6, 0.6, 1);
+}
+.wz-mark.start,
+.wz-mark.retry {
+  border: 0;
+}
+.wz-mark.start svg,
+.wz-mark.retry svg {
+  width: 100%;
+  height: 100%;
+}
+.wz-mark.fail {
+  border: 0;
+  background: var(--badb);
+  color: var(--bad);
+}
+@keyframes wz-tick {
+  from {
+    transform: scale(0.4);
+  }
+}
+
+/* notes and fields */
+.wz-main .grid > * {
+  min-width: 0;
+}
+.wz-note {
+  margin-bottom: 20px;
+  border-radius: 18px;
+  padding: 14px 18px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  background: var(--well);
+}
+.wz-note.warn {
+  background: var(--warnb);
+  color: var(--warn);
+}
+.wz-note.bad {
+  background: var(--badb);
+  color: var(--bad);
+}
+.wz-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.wz-input {
+  width: 100%;
+  height: 50px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  padding: 0 16px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 16px;
+}
+.wz-input::placeholder {
+  color: var(--mute);
+}
+.wz-input:focus-visible,
+.wz-input[aria-expanded='true'] {
+  outline: 1px solid var(--ink);
+  outline-offset: 0;
+  border-color: var(--ink);
+}
+.wz-input[aria-invalid] {
+  border-color: var(--bad);
+}
+.wz-input:disabled {
+  color: var(--mute);
+}
+.wz-list {
+  position: absolute;
+  z-index: 20;
+  inset-inline: 0;
+  top: calc(100% + 6px);
+  max-height: 268px;
+  overflow-y: auto;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  padding: 6px;
+  background: var(--card);
+}
+.wz-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+  border-radius: 12px;
+  padding: 0 12px;
+  cursor: pointer;
+}
+.wz-list .on {
+  background: var(--well);
+}
+
+@media (max-width: 900px) {
+  .wz-card.split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wz-card aside {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 20px;
+  }
+  .wz-card section {
+    min-height: 0;
+  }
+  .wz-plan {
+    display: none;
+  }
+  .wz-main {
+    padding: 26px 20px;
+  }
+  .wz-foot {
+    padding: 16px 20px;
+  }
+}
+@media (max-width: 620px) {
+  .wz header {
+    gap: 12px;
+  }
+  .wz-dots,
+  .wz-dots ~ .wz-link {
+    display: none;
+  }
+  .wz-hero {
+    padding: 24px 20px;
+  }
+  .wz-hero.big {
+    padding: 26px 22px 210px;
+  }
+  .wz-hero.big .wz-env {
+    top: auto;
+    right: 18px;
+    bottom: 20px;
+    width: 196px;
+    margin: 0;
+  }
+  .wz-hero:not(.big) .wz-env {
+    display: none;
+  }
+}

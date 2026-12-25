@@ -1,10 +1,11 @@
+// First: it sets the order of the CSS layers that every other stylesheet uses.
+import './styles/index.css';
 import { StrictMode } from 'react';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider, createRouter } from '@tanstack/react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { routeTree } from './routeTree.gen';
 import { RouteError, RouteNotFound, reloadForNewBuild } from './lib/route-error';
-import './styles/index.css';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },

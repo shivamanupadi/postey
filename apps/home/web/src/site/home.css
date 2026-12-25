@@ -1,0 +1,283 @@
+/* The home page's stage and motion. Scenes only move under .play; without it
+ * every element rests in its finished state. */
+
+.stage {
+  position: relative;
+  width: min(1120px, 100%);
+  height: clamp(470px, 46vw, 560px);
+  margin: clamp(56px, 9vw, 110px) auto 0;
+  --env: 230px;
+}
+.env-win,
+.env-back,
+.env-flap,
+.env-seal,
+.env-pocket {
+  position: absolute;
+}
+.env-back,
+.env-pocket {
+  inset: auto 0 0;
+  width: 100%;
+  height: var(--env);
+}
+.env-back,
+.env-flap {
+  background: color-mix(in oklab, var(--p) 62%, #141416);
+}
+/* The open flap, behind the window. */
+.env-flap {
+  inset: auto 0 calc(var(--env) - 1px);
+  height: 150px;
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  transform-origin: bottom;
+  animation: flap-open 0.45s 0.62s cubic-bezier(0, 0, 0.3, 1) both;
+}
+/* The same flap while still closed, in front of everything. */
+.env-seal {
+  inset: auto 0 calc(var(--env) - 150px);
+  height: 150px;
+  background: color-mix(in oklab, var(--p) 74%, #141416);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transform-origin: top;
+  transform: scaleY(0);
+  animation: seal-open 0.4s 0.24s cubic-bezier(0.6, 0, 1, 1) backwards;
+}
+.env-win {
+  inset: 0 5% 0;
+  display: flex;
+  overflow: hidden;
+  border-radius: 26px 26px 0 0;
+  background: #fff;
+  color: #141416;
+  --ink: #141416;
+  --mute: #66666d;
+  --line: #e8e8eb;
+  --edge: #d5d5da;
+  --well: #f4f4f5;
+  animation: win-up 1.05s 0.85s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.stage .a-in {
+  animation: a-in 0.6s var(--d) var(--ease) backwards;
+}
+.stage .a-word {
+  animation: a-word 0.15s var(--d) linear backwards;
+}
+@keyframes flap-open {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes seal-open {
+  from {
+    transform: scaleY(1);
+  }
+}
+@keyframes win-up {
+  from {
+    transform: translateY(calc(100% - 210px));
+  }
+}
+
+.play .a-in {
+  animation: a-in 0.5s var(--d) var(--ease) backwards;
+}
+.play .a-word {
+  animation: a-word 0.12s var(--d) linear backwards;
+}
+.play .a-pop {
+  animation: a-pop 0.45s var(--d) cubic-bezier(0.3, 1.6, 0.6, 1) backwards;
+}
+.play .a-press {
+  animation: a-press 0.35s var(--d) ease;
+}
+.play .a-fall {
+  animation: a-fall 0.7s var(--d) var(--ease) backwards;
+}
+.play .a-knob {
+  animation: a-knob 0.3s var(--d) var(--ease) backwards;
+}
+/* Visible only for --len seconds; hidden in the finished state. */
+.a-show {
+  opacity: 0;
+}
+.play .a-show {
+  animation:
+    a-in 0.35s var(--d) var(--ease) both,
+    a-hide 0.25s calc(var(--d) + var(--len)) linear forwards;
+}
+.play .a-drain {
+  animation: a-drain 2.5s var(--d) linear forwards;
+}
+.play .a-fill {
+  animation: a-grow-x 4.8s var(--d) linear backwards;
+}
+.play .a-line {
+  animation: a-grow-y 3.8s var(--d) linear backwards;
+}
+.play .a-pick {
+  animation: a-pick 2.4s 0.5s var(--ease) both;
+}
+.play .a-snooze {
+  animation: a-snooze 5s 0.6s var(--ease) both;
+}
+@keyframes a-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes a-word {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes a-hide {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes a-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes a-press {
+  50% {
+    transform: scale(0.92);
+  }
+}
+@keyframes a-fall {
+  from {
+    opacity: 0;
+    transform: translateY(-190px) rotate(-7deg);
+  }
+}
+@keyframes a-knob {
+  from {
+    transform: translateX(-20px);
+  }
+}
+@keyframes a-drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes a-grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes a-grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes a-pick {
+  0%,
+  25% {
+    transform: translateY(0);
+  }
+  45%,
+  60% {
+    transform: translateY(100%);
+  }
+  85%,
+  100% {
+    transform: translateY(200%);
+  }
+}
+@keyframes a-snooze {
+  0%,
+  15% {
+    opacity: 1;
+    transform: none;
+  }
+  26%,
+  68% {
+    opacity: 0;
+    transform: translateX(70%);
+  }
+  69% {
+    opacity: 0;
+    transform: translateY(-46px);
+  }
+  80%,
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Sections rise a little as they scroll in, driven by the scroll itself. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .rise {
+      animation: rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 45%;
+    }
+    @keyframes rise {
+      from {
+        opacity: 0.2;
+        transform: translateY(44px);
+      }
+    }
+  }
+}
+
+/* The six mailbox demos: a list that picks what the frame beside it plays. */
+.pick {
+  display: block;
+  width: 100%;
+  padding: 15px 20px;
+  border-radius: 22px;
+  text-align: left;
+  transition: background-color 0.2s;
+}
+.pick:hover {
+  background: var(--well);
+}
+.pick[aria-selected='true'] {
+  background: var(--p);
+  --mute: color-mix(in oklab, var(--on) 80%, var(--p));
+}
+@media (max-width: 1023px) {
+  .pick {
+    width: auto;
+    padding: 9px 17px;
+    border: 1px solid var(--edge);
+  }
+  .pick[aria-selected='true'] {
+    border-color: var(--p);
+  }
+}
+
+.faq details {
+  border-top: 1px solid var(--line);
+}
+.faq details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.faq summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 22px 0;
+  list-style: none;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+.faq summary svg {
+  flex: none;
+  transition: transform 0.25s var(--ease);
+}
+.faq [open] summary svg {
+  transform: rotate(45deg);
+}

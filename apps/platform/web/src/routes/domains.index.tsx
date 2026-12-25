@@ -1,13 +1,11 @@
 import { useState, type ReactElement } from 'react';
 import { createFileRoute, Link, redirect, useNavigate } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Plus, RefreshCw } from 'lucide-react';
+import { ChevronRight, Globe, Plus, RefreshCw } from 'lucide-react';
 import { api, fmtWhen } from '@/lib/api';
-import { Sticker } from '@/lib/stickers';
-import { Empty, Skeleton } from '@/lib/ui';
+import { Button, Chip, Empty, Page, PageHead, Table, TableSkeleton, buttonLook } from '@/lib/ui';
 import { AddDomain } from '@/domains/AddDomain';
 import { nextStep, placeOf, receivingLane, sendingLane, type DomainRow } from '@/domains/model';
-import { Btn, Card, EmptyState, Label, PageHead } from '@/lib/kit';
 import { LaneBadge } from '@/domains/parts';
 
 /* `?setup=<id>` was the old checklist URL; a domain has its own page now. */
@@ -22,79 +20,17 @@ export const Route = createFileRoute('/domains/')({
   component: DomainsPage,
 });
 
-const COLS =
-  'grid grid-cols-[40px_minmax(0,1fr)_20px] items-center gap-4 px-5 md:grid-cols-[40px_minmax(0,1fr)_150px_190px_20px]';
-
-function FilterPill({
-  active,
-  onClick,
-  label,
-  count,
-}: {
-  active: boolean;
-  onClick: () => void;
-  label: string;
-  count: number;
-}): ReactElement {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`h-[30px] rounded-full border px-3 text-[12.5px] font-medium transition ${
-        active
-          ? 'border-ink-deep bg-ink-deep text-cream'
-          : 'border-line text-ink-soft hover:bg-card hover:text-ink'
-      }`}
-    >
-      {label}
-      <span className="ml-1.5 opacity-70">{count}</span>
-    </button>
-  );
-}
-
-function Row({ d }: { d: DomainRow }): ReactElement {
+/** Under a domain's name: what's left to do, or where it belongs. */
+function Subline({ d }: { d: DomainRow }): ReactElement {
   const next = nextStep(d);
   const place = placeOf(d);
   return (
-    <li className="border-t border-paper-deep">
-      <Link
-        to="/domains/$id"
-        params={{ id: d.id }}
-        className={`${COLS} py-3.5 transition hover:bg-paper`}
-      >
-        <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#f1ece3]">
-          <Sticker name="domains" className="h-[22px] w-[22px]" />
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-sm font-semibold text-ink">{d.name}</span>
-          {next ? (
-            <span
-              className={`mt-0.5 block text-[12.5px] font-medium ${next.bad ? 'text-bad' : 'text-[#8a5c00]'}`}
-            >
-              {next.text}
-            </span>
-          ) : (
-            <span className="mt-0.5 block truncate text-[12.5px] text-ink-soft">
-              {place.sub ? `Subdomain of ${place.zone}` : 'Zone apex'} · added{' '}
-              {fmtWhen(d.created_at)}
-            </span>
-          )}
-          {/* On a phone the two statuses sit under the name. */}
-          <span className="mt-2 flex flex-wrap gap-1.5 md:hidden">
-            <LaneBadge lane={sendingLane(d)} name="Sending" />
-            <LaneBadge lane={receivingLane(d)} name="Receiving" />
-          </span>
-        </span>
-        <span className="hidden md:block">
-          <LaneBadge lane={sendingLane(d)} />
-        </span>
-        <span className="hidden md:block">
-          <LaneBadge lane={receivingLane(d)} />
-        </span>
-        <ChevronRight aria-hidden className="h-4 w-4 text-ink-soft" />
-      </Link>
-    </li>
+    <span
+      className={`block font-normal max-sm:w-[190px] max-sm:whitespace-normal ${next?.bad ? 'text-bad' : next ? 'text-warn' : 'text-mute'}`}
+    >
+      {next?.text ??
+        `${place.sub ? `Subdomain of ${place.zone}` : 'Main domain'}, added ${fmtWhen(d.created_at)}`}
+    </span>
   );
 }
 
@@ -119,119 +55,116 @@ function DomainsPage(): ReactElement {
   const current = all.filter((d) => d.status !== 'archived');
   const archived = all.filter((d) => d.status === 'archived');
   const visible = filter === 'archived' ? archived : current;
-  const none = !domains.isLoading && !domains.error && all.length === 0;
   const open = (id: string): void => void navigate({ to: '/domains/$id', params: { id } });
 
-  const addButton = (
-    <Btn onClick={() => setAdding(true)}>
-      <Plus aria-hidden className="h-[15px] w-[15px]" strokeWidth={2.4} />
+  const add = (
+    <Button onClick={() => setAdding(true)}>
+      <Plus />
       Add domain
-    </Btn>
+    </Button>
   );
 
   return (
-    <div className="mx-auto max-w-5xl space-y-7">
+    <Page>
       <PageHead
         title="Domains"
-        sub="Every domain can send. Any domain can also receive into the inbox."
+        sub="Each domain can send, receive, or both."
         action={
           <>
-            {!none && (
+            {all.length > 0 && (
               // Refetching with ?advance=1 also re-runs the DNS checks now.
-              <Btn
-                variant="secondary"
+              <Button
+                variant="plain"
                 onClick={() => void domains.refetch()}
                 disabled={domains.isFetching}
               >
                 <RefreshCw
-                  aria-hidden
-                  className={`h-3.5 w-3.5 ${domains.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}`}
+                  className={domains.isFetching ? 'animate-spin motion-reduce:animate-none' : ''}
                 />
                 Check again
-              </Btn>
+              </Button>
             )}
-            {addButton}
+            {add}
           </>
         }
       />
-
-      {none ? (
-        <EmptyState
-          icon={<Sticker name="domains" className="h-8 w-8" />}
-          title="Add your first domain"
-          action={addButton}
-          className="py-14"
-        >
-          Postey sends and receives email on domains whose DNS is on Cloudflare. A subdomain like
-          mail.yourcompany.com works too.
-        </EmptyState>
+      {domains.isLoading ? (
+        <TableSkeleton rows={3} />
+      ) : !domains.data ? (
+        <Empty error={domains.error} onRetry={() => void domains.refetch()} />
+      ) : all.length === 0 ? (
+        <Empty icon={<Globe />} title="Add your first domain" action={add}>
+          Email is sent from and received on a domain you own. It needs to be on Cloudflare. A
+          subdomain like mail.yourcompany.com works too.
+        </Empty>
       ) : (
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <FilterPill
+        <>
+          <div className="mb-3 flex flex-wrap gap-2">
+            <Chip
               active={filter === 'current'}
               onClick={() => setFilter('current')}
               label="Active"
               count={current.length}
             />
-            <FilterPill
+            <Chip
               active={filter === 'archived'}
               onClick={() => setFilter('archived')}
               label="Archived"
               count={archived.length}
             />
           </div>
-
-          {domains.isLoading ? (
-            <Card className="overflow-hidden">
-              {[0, 1, 2].map((i) => (
-                <div
-                  key={i}
-                  className={`${COLS} border-t border-paper-deep py-3.5 first:border-t-0`}
+          {visible.length ? (
+            <Table head={['Domain', 'Sending', 'Receiving', 'Mailboxes', '']}>
+              {visible.map((d) => (
+                <tr
+                  key={d.id}
+                  data-click=""
+                  onClick={(e) => {
+                    // The link in the row handles its own clicks (and ⌘-clicks).
+                    if (!(e.target as Element).closest('a')) open(d.id);
+                  }}
                 >
-                  <Skeleton className="h-10 w-10 rounded-xl" />
-                  <Skeleton className="h-3.5 w-44" />
-                  <Skeleton className="hidden h-3 w-16 md:block" />
-                  <Skeleton className="hidden h-3 w-20 md:block" />
-                </div>
+                  <td>
+                    {d.name}
+                    <Subline d={d} />
+                  </td>
+                  <td>
+                    <LaneBadge lane={sendingLane(d)} />
+                  </td>
+                  <td>
+                    <LaneBadge lane={receivingLane(d)} />
+                  </td>
+                  <td>{d.address_count}</td>
+                  <td className="!text-right">
+                    <Link
+                      to="/domains/$id"
+                      params={{ id: d.id }}
+                      aria-label={`Open ${d.name}`}
+                      {...buttonLook({ variant: 'plain', size: 'sm' })}
+                    >
+                      Open
+                      <ChevronRight className="-mr-1.5" />
+                    </Link>
+                  </td>
+                </tr>
               ))}
-            </Card>
-          ) : visible.length ? (
-            <Card className="overflow-hidden">
-              <div className={`${COLS} hidden pb-3 pt-3.5 md:grid`}>
-                <span />
-                <Label>Domain</Label>
-                <Label>Sending</Label>
-                <Label>Receiving</Label>
-                <span />
-              </div>
-              <ul className="max-md:[&>li:first-child]:border-t-0">
-                {visible.map((d) => (
-                  <Row key={d.id} d={d} />
-                ))}
-              </ul>
-            </Card>
-          ) : domains.error ? (
-            <Empty error={domains.error} onRetry={() => void domains.refetch()}>
-              {null}
-            </Empty>
+            </Table>
           ) : (
-            <EmptyState
+            <Empty
+              icon={<Globe />}
               title={filter === 'archived' ? 'No archived domains' : 'No active domains'}
-              className="py-10"
             >
               {filter === 'archived'
-                ? 'Archiving a domain stops its sending and keeps its history. Archive one from its page.'
+                ? 'Archiving a domain stops its sending and keeps its history.'
                 : 'Every domain here is archived. Unarchive one from its page, or add a new one.'}
-            </EmptyState>
+            </Empty>
           )}
-
           {current.some((d) => d.in_setup) && filter === 'current' && (
-            <p className="px-1 text-xs leading-relaxed text-ink-soft">
-              Postey rechecks domains in setup every 30 seconds while this page is open.
+            <p className="px-1.5 pt-3.5 text-mute">
+              Postey checks domains in setup every 30 seconds while this page is open.
             </p>
           )}
-        </div>
+        </>
       )}
 
       {adding && (
@@ -243,6 +176,6 @@ function DomainsPage(): ReactElement {
           }}
         />
       )}
-    </div>
+    </Page>
   );
 }

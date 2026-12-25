@@ -128,13 +128,14 @@ export function scopeSql(
 const MEMBER_ROUTES: [string, RegExp][] = [
   ['GET', /^\/api\/inbox\/live$/],
   ['GET', /^\/api\/inbox\/addresses$/],
-  ['GET', /^\/api\/inbox\/messages$/],
-  ['GET', /^\/api\/inbox\/messages\/[^/]+$/],
   ['GET', /^\/api\/inbox\/messages\/[^/]+\/attachments\/[^/]+$/],
-  ['GET', /^\/api\/inbox\/conversations\/[^/]+$/],
-  ['POST', /^\/api\/inbox\/read$/],
-  ['POST', /^\/api\/inbox\/compose$/],
-  ['POST', /^\/api\/inbox\/messages\/[^/]+\/reply$/],
+  /* The mailbox. Every handler in routes/mail.ts limits itself to the
+   * mailboxes in mailScope(), and drafts, contacts, filters and settings
+   * (routes/mail-settings.ts) to the signed-in person's own rows. */
+  ['GET', /^\/api\/mail\/[a-z]+(\/[^/]+){0,2}$/],
+  ['POST', /^\/api\/mail\/[a-z]+(\/[^/]+){0,2}$/],
+  ['PUT', /^\/api\/mail\/[a-z]+(\/[^/]+)?$/],
+  ['DELETE', /^\/api\/mail\/[a-z]+\/[^/]+$/],
   // Attachments of our own sent mail, shown inside conversations.
   ['GET', /^\/api\/messages\/[^/]+\/attachments\/[^/]+$/],
   ['GET', /^\/api\/keys$/],

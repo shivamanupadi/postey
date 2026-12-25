@@ -4,9 +4,7 @@
  * and the setup steps all read a domain's state through this file, so a
  * state has one meaning everywhere.
  */
-import type { Tone } from '@/lib/kit';
-
-export type { Tone };
+import type { TagTone } from '@/lib/ui';
 
 export interface DomainRow {
   id: string;
@@ -85,10 +83,12 @@ export function placeOf(d: DomainRow, zone?: ZoneInfo | null): Place {
 /* ── where each capability stands ──────────────────────────────────── */
 
 /** Where one capability stands, in words a first-time user reads right:
- *  On, Off, Needs setup, Checking…, Not working, Archived. */
+ *  On, Off, Needs setup, Checking, Not working, Archived. */
 export interface Lane {
-  tone: Tone;
+  tone: TagTone;
   label: string;
+  /** Postey is waiting for an answer right now. */
+  live?: boolean;
 }
 
 /** The DKIM record exists but this account's test send was refused. */
@@ -100,11 +100,11 @@ export const refused = (d: DomainRow): boolean =>
 export const stopped = (d: DomainRow): boolean => d.status === 'pending' && d.onboarded_at !== null;
 
 export function sendingLane(d: DomainRow): Lane {
-  if (d.status === 'archived') return { tone: 'off', label: 'Archived' };
-  if (d.status === 'active') return { tone: 'on', label: 'On' };
+  if (d.status === 'archived') return { tone: 'plain', label: 'Archived' };
+  if (d.status === 'active') return { tone: 'ok', label: 'On' };
   if (refused(d) || (stopped(d) && !d.dns_ready)) return { tone: 'bad', label: 'Not working' };
-  if (d.dns_ready) return { tone: 'checking', label: 'Checking…' };
-  return { tone: 'you', label: 'Needs setup' };
+  if (d.dns_ready) return { tone: 'warn', label: 'Checking', live: true };
+  return { tone: 'warn', label: 'Needs setup' };
 }
 
 /** A receiving test email is on its way right now. */
@@ -114,15 +114,15 @@ export const testInFlight = (d: DomainRow): boolean =>
   (d.receiving.seen_at ?? 0) < d.receiving.test.sent_at &&
   Date.now() - d.receiving.test.sent_at < TEST_WAIT_MS;
 
-export const addressCount = (n: number): string => `${n} address${n === 1 ? '' : 'es'}`;
+export const mailboxCount = (n: number): string => `${n} mailbox${n === 1 ? '' : 'es'}`;
 
 export function receivingLane(d: DomainRow): Lane {
   const r = d.receiving;
-  if (r.state === 'off') return { tone: 'off', label: 'Off' };
+  if (r.state === 'off') return { tone: 'plain', label: 'Off' };
   if (r.test_missing) return { tone: 'bad', label: 'Not working' };
-  if (r.state === 'on') return { tone: 'on', label: `On · ${addressCount(d.address_count)}` };
-  if (r.mx === true && testInFlight(d)) return { tone: 'checking', label: 'Checking…' };
-  return { tone: 'you', label: 'Needs setup' };
+  if (r.state === 'on') return { tone: 'ok', label: 'On' };
+  if (r.mx === true && testInFlight(d)) return { tone: 'warn', label: 'Checking', live: true };
+  return { tone: 'warn', label: 'Needs setup' };
 }
 
 /**
@@ -132,19 +132,18 @@ export function receivingLane(d: DomainRow): Lane {
 export function nextStep(d: DomainRow): { bad: boolean; text: string } | null {
   if (d.status === 'archived') return null;
   if (refused(d))
-    return { bad: true, text: "Cloudflare won't send from it · check which account it's in" };
+    return { bad: true, text: 'Cloudflare won’t send from it. Check which account it’s in' };
   if (stopped(d) && !d.dns_ready)
-    return { bad: true, text: 'Sending stopped · add it to Email Sending in Cloudflare again' };
+    return { bad: true, text: 'Sending stopped. Add it to Email Sending in Cloudflare again' };
   if (d.receiving.test_missing)
-    return { bad: true, text: "Mail isn't reaching Postey · check Cloudflare" };
+    return { bad: true, text: 'Email isn’t reaching Postey. Check Cloudflare' };
   const r = d.receiving;
   const left = [
     d.status === 'pending' && !d.dns_ready && 'add it to Email Sending in Cloudflare',
     r.state === 'setup' && r.mx !== true && 'turn on Email Routing in Cloudflare',
-    r.state === 'setup' && !testInFlight(d) && 'send its mail to Postey in Cloudflare',
+    r.state === 'setup' && !testInFlight(d) && 'send its email to Postey in Cloudflare',
   ].filter((s): s is string => Boolean(s));
-  if (left.length > 1)
-    return { bad: false, text: `Finish setup in Cloudflare · ${left.length} steps` };
+  if (left.length > 1) return { bad: false, text: `${left.length} steps left in Cloudflare` };
   if (left.length === 1) return { bad: false, text: `One step left: ${left[0]}` };
   return null;
 }

@@ -1,9 +1,21 @@
 /** Where to return after signing in: a same-origin dashboard path only
  *  ("/emails?status=failed"), never "//evil.com" or an absolute URL. */
 export function safeNext(next: string | null | undefined): string | null {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\'))
+  if (!next?.startsWith('/')) return null;
+  /* Decided the way the browser will read it: it drops tabs and newlines and
+   * takes "\" for "/", so "/<tab>/evil.com" is another site too. */
+  const here = 'http://dashboard.invalid';
+  let url: URL;
+  try {
+    url = new URL(next, here);
+  } catch {
     return null;
-  return next.startsWith('/login') ? null : next;
+  }
+  const path = url.pathname + url.search + url.hash;
+  // "/.//evil.com" tidies up into "//evil.com".
+  if (url.origin !== here || path.startsWith('//') || url.pathname.startsWith('/login'))
+    return null;
+  return path;
 }
 
 /** /login, remembering the page to come back to. */

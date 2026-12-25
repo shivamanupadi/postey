@@ -1,64 +1,120 @@
 /**
- * The Mailboxes tab of a domain's page: every inbox address on the domain,
- * who can open it, and adding or removing one. An employee's own mailbox is
- * private to them; any other address can be shared with members.
+ * Mailboxes: the addresses that receive email, who can open each, and
+ * adding, sharing or removing one. A member's own mailbox is private to
+ * them; any other address can be shared with members.
  */
-import { useState, type FormEvent, type ReactElement } from 'react';
+import { useState, type ReactElement } from 'react';
 import { Link } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Inbox, Plus } from 'lucide-react';
 import { api } from '@/lib/api';
-import { Sticker } from '@/lib/stickers';
-import { Button, ConfirmDialog, ErrorNote, Modal } from '@/lib/ui';
+import {
+  Avatar,
+  Button,
+  Checkbox,
+  Confirm,
+  Dialog,
+  Dropdown,
+  Empty,
+  ErrorNote,
+  Field,
+  Input,
+  Mono,
+  Note,
+  Skeleton,
+  Table,
+  TableSkeleton,
+  Tag,
+  toast,
+} from '@/lib/ui';
 import type { AddressRow, DomainRow } from './model';
-import { Badge, Btn, Card, EmptyState, Label, TextBtn } from '@/lib/kit';
 
-/* ── adding an address ─────────────────────────────────────────────── */
+/* ── adding one ──────────────────────────────────────────────────────── */
 
-function AddAddress({ d, onDone }: { d: DomainRow; onDone: () => void }): ReactElement {
+export function NewMailbox({
+  domains,
+  onDone,
+  onClose,
+}: {
+  /** The domains to choose from, the first one chosen. */
+  domains: Pick<DomainRow, 'id' | 'name' | 'receiving'>[];
+  onDone: () => void;
+  onClose: () => void;
+}): ReactElement {
   const [local, setLocal] = useState('');
+  const [picked, setPicked] = useState('');
+  const domain = domains.find((d) => d.id === picked) ?? domains[0];
+  const address = `${local.trim().toLowerCase()}@${domain?.name}`;
   const create = useMutation({
     mutationFn: () =>
-      api.post('/api/inbox/addresses', { domain_id: d.id, local_part: local.trim().toLowerCase() }),
+      api.post('/api/inbox/addresses', {
+        domain_id: domain?.id,
+        local_part: local.trim().toLowerCase(),
+      }),
     onSuccess: () => {
-      setLocal('');
+      onClose();
+      toast(`${address} created`);
       onDone();
     },
   });
-  const submit = (e: FormEvent): void => {
-    e.preventDefault();
-    if (local.trim()) create.mutate();
-  };
+  const ready = Boolean(local.trim() && domain) && !create.isPending;
   return (
-    <div className="grid gap-2">
-      <form onSubmit={submit} className="flex flex-wrap gap-2">
-        <span className="flex h-[38px] min-w-0 flex-[1_1_220px] items-center rounded-full border border-line bg-paper px-3.5 font-mono text-[13px] focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/15">
-          <input
-            id="new-mailbox"
-            aria-label="New address"
-            placeholder="billing"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            value={local}
-            onChange={(e) => setLocal(e.target.value)}
-            className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-soft/45"
-          />
-          <span className="shrink-0 text-ink-soft">@{d.name}</span>
-        </span>
-        <Btn type="submit" variant="secondary" disabled={create.isPending || !local.trim()}>
-          <Plus aria-hidden className="h-[15px] w-[15px]" strokeWidth={2.4} />
-          {create.isPending ? 'Adding…' : 'Add address'}
-        </Btn>
-      </form>
-      <ErrorNote error={create.error} />
-    </div>
+    <Dialog
+      title="New mailbox"
+      sub="Email to an address that doesn’t exist here is rejected, so add each one you use."
+      onClose={onClose}
+      onSubmit={() => ready && create.mutate()}
+      foot={
+        <>
+          <Button variant="plain" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={!ready}>
+            {create.isPending ? 'Creating…' : 'Create mailbox'}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-3.5">
+        <div className="grid grid-cols-[minmax(0,.75fr)_auto_minmax(0,1.25fr)] items-end gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+          <Field label="Address">
+            <Input
+              placeholder="billing"
+              data-1p-ignore
+              autoCapitalize="none"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              value={local}
+              onChange={(e) => setLocal(e.target.value)}
+            />
+          </Field>
+          <span className="pb-2.5 text-mute">@</span>
+          <Field label="Domain">
+            <Dropdown
+              full
+              value={domain?.id ?? ''}
+              onChange={setPicked}
+              disabled={domains.length < 2}
+              options={domains.map((d) => ({ value: d.id, label: d.name }))}
+            />
+          </Field>
+        </div>
+        {domain && domain.receiving.state !== 'on' && (
+          <Note tone="warn">
+            Email for {domain.name} isn’t reaching Postey yet. The mailbox works as soon as you
+            finish the steps on its domain page.
+          </Note>
+        )}
+        <ErrorNote error={create.error} />
+      </div>
+    </Dialog>
   );
 }
 
-/* ── removing one ──────────────────────────────────────────────────── */
+/* ── removing one ────────────────────────────────────────────────────── */
 
-function RemoveDialog({
+function RemoveMailbox({
   address,
   addressId,
   last,
@@ -67,7 +123,7 @@ function RemoveDialog({
 }: {
   address: string;
   addressId: string;
-  /** It is the domain's only address: removing it turns receiving off. */
+  /** It is the domain's only mailbox: removing it turns receiving off. */
   last: boolean;
   onDone: () => void;
   onClose: () => void;
@@ -79,153 +135,37 @@ function RemoveDialog({
   const remove = useMutation({
     mutationFn: () => api.delete(`/api/inbox/addresses/${addressId}`),
     onSuccess: () => {
-      onDone();
       onClose();
+      toast(`${address} removed`);
+      onDone();
     },
   });
   const n = stats.data ? Number(stats.data.message_count) : null;
   return (
-    <ConfirmDialog
+    <Confirm
       title={`Remove ${address}?`}
-      sub="This cannot be undone."
-      confirmLabel="Remove address"
+      sub="This can’t be undone."
+      confirmLabel="Remove mailbox"
       busy={remove.isPending}
       onConfirm={() => remove.mutate()}
       onCancel={onClose}
     >
-      <p className="text-[12.5px] leading-relaxed text-ink-soft">
-        Mail to this address is rejected from now on, and its{' '}
-        {n === null ? 'stored messages' : `${n} stored message${n === 1 ? '' : 's'}`} (bodies
-        included) are deleted. Replies you sent stay in the email log.
-        {last && ' It is the only address on this domain, so receiving turns off.'}
+      <p>
+        Email to this address is rejected from now on, and{' '}
+        {n === null
+          ? 'its stored emails are'
+          : n === 1
+            ? 'its 1 stored email is'
+            : `its ${n} stored emails are`}{' '}
+        deleted. Replies you sent stay in the email log.
+        {last && ' It’s the only mailbox on this domain, so receiving turns off.'}
       </p>
       <ErrorNote error={remove.error} />
-    </ConfirmDialog>
+    </Confirm>
   );
 }
 
-/* ── the tab ───────────────────────────────────────────────────────── */
-
-const COLS =
-  'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.3fr)_170px]';
-
-export function Mailboxes({
-  d,
-  addresses,
-  onSetUp,
-  onChanged,
-}: {
-  d: DomainRow;
-  addresses: AddressRow[];
-  /** Go to the Receiving tab, where the first address is created. */
-  onSetUp: () => void;
-  onChanged: () => void;
-}): ReactElement {
-  const [sharing, setSharing] = useState<AddressRow | null>(null);
-  const [removing, setRemoving] = useState<AddressRow | null>(null);
-
-  if (addresses.length === 0) {
-    return (
-      <EmptyState
-        icon={<Sticker name="inbox" className="h-8 w-8" />}
-        title={`No mailboxes on ${d.name} yet`}
-        action={d.status !== 'archived' && <Btn onClick={onSetUp}>Set up receiving</Btn>}
-        className="py-14"
-      >
-        A mailbox is an address that receives mail, like support@{d.name}. The first one is created
-        when you turn on receiving
-        {d.status === 'archived' ? ', which needs the domain unarchived' : ''}.
-      </EmptyState>
-    );
-  }
-
-  return (
-    <div className="grid gap-4">
-      <Card className="overflow-hidden">
-        <div className="grid gap-3 border-b border-paper-deep px-5 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,420px)] md:items-center">
-          <div className="min-w-0">
-            <h2 className="text-[16px] font-semibold tracking-[-0.015em] text-ink">
-              {addresses.length} mailbox{addresses.length === 1 ? '' : 'es'}
-            </h2>
-            <p className="mt-0.5 text-[13px] text-ink-soft">
-              Mail to any other address @{d.name} is rejected.
-            </p>
-          </div>
-          <AddAddress d={d} onDone={onChanged} />
-        </div>
-
-        <div className={`${COLS} hidden py-2.5 md:grid`}>
-          <Label>Address</Label>
-          <Label>Who can open it</Label>
-          <span />
-        </div>
-        <ul>
-          {addresses.map((a) => {
-            const address = `${a.local_part}@${d.name}`;
-            return (
-              <li key={a.id} className={`${COLS} border-t border-paper-deep py-3`}>
-                {a.private ? (
-                  <span className="min-w-0 truncate font-mono text-[13px] font-medium text-ink">
-                    {address}
-                  </span>
-                ) : (
-                  <Link
-                    to="/inbox"
-                    search={{ addr: a.id }}
-                    className="min-w-0 truncate font-mono text-[13px] font-medium text-ink hover:underline"
-                  >
-                    {address}
-                  </Link>
-                )}
-                <span className="order-3 col-span-2 min-w-0 truncate text-[12.5px] text-ink-soft md:order-none md:col-span-1">
-                  {a.owner_email
-                    ? "A member's own mailbox · private to them"
-                    : a.shared_with?.length
-                      ? `Admins and ${a.shared_with.join(', ')}`
-                      : 'Admins only'}
-                </span>
-                <span className="flex items-center justify-end gap-4 text-[12.5px]">
-                  {a.owner_email ? (
-                    <Badge tone="on">Member</Badge>
-                  ) : (
-                    <>
-                      <TextBtn accent onClick={() => setSharing(a)}>
-                        {a.shared_with?.length ? 'Manage people' : 'Share'}
-                      </TextBtn>
-                      <TextBtn onClick={() => setRemoving(a)}>Remove</TextBtn>
-                    </>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      </Card>
-
-      <p className="px-1 text-[12.5px] leading-relaxed text-ink-soft">
-        An employee&apos;s own mailbox is private: only they can read it, admins included. Add
-        employees on the Members page.
-      </p>
-
-      {sharing && (
-        <PeopleDialog
-          address={`${sharing.local_part}@${d.name}`}
-          addressId={sharing.id}
-          onClose={() => setSharing(null)}
-        />
-      )}
-      {removing && (
-        <RemoveDialog
-          address={`${removing.local_part}@${d.name}`}
-          addressId={removing.id}
-          last={addresses.length === 1}
-          onDone={onChanged}
-          onClose={() => setRemoving(null)}
-        />
-      )}
-    </div>
-  );
-}
+/* ── sharing one ─────────────────────────────────────────────────────── */
 
 function PeopleDialog({
   address,
@@ -258,58 +198,210 @@ function PeopleDialog({
       void qc.invalidateQueries({ queryKey: ['members'] });
       void qc.invalidateQueries({ queryKey: ['address-people', addressId] });
       onClose();
+      toast('Access saved');
     },
   });
-  const toggle = (id: string): void => {
-    const next = new Set(current);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setPicked(next);
-  };
+  // Saving replaces the whole list, so it needs the current one first.
+  const ready = Boolean(people.data) && !save.isPending;
+  const loading = members.isLoading || people.isLoading;
   return (
-    <Modal
-      title={
-        <>
-          Who can open <span className="font-mono">{address}</span>
-        </>
-      }
+    <Dialog
+      title={`Who can open ${address}`}
       sub="They read it in their own Postey and reply as this address. Each reply shows who sent it."
       onClose={onClose}
+      onSubmit={() => ready && save.mutate()}
+      foot={
+        candidates.length === 0 ? (
+          <Button variant="plain" onClick={onClose}>
+            Close
+          </Button>
+        ) : (
+          <>
+            <Button variant="plain" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!ready}>
+              {save.isPending ? 'Saving…' : 'Save'}
+            </Button>
+          </>
+        )
+      }
     >
-      {candidates.length === 0 ? (
-        <p className="mt-2 text-sm text-ink-soft">No members yet. Add them on the Members page.</p>
-      ) : (
-        <div className="mt-3 divide-y divide-line-soft overflow-hidden rounded-xl border border-line bg-paper">
-          {candidates.map((m) => (
-            <label
-              key={m.id}
-              className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 text-[13px]"
-            >
-              <input
-                type="checkbox"
+      {loading ? (
+        <Skeleton className="h-28" />
+      ) : candidates.length ? (
+        <>
+          <div className="divide-y divide-line rounded-[18px] border border-line">
+            {candidates.map((m) => (
+              <Checkbox
+                key={m.id}
                 checked={current.has(m.id)}
-                onChange={() => toggle(m.id)}
-                className="accent-[#e63757]"
-              />
-              <span className="min-w-0 flex-1 truncate font-mono text-[12.5px]">{m.email}</span>
-              <span className="text-xs text-ink-soft">{m.status}</span>
-            </label>
-          ))}
-        </div>
+                disabled={!people.data}
+                onChange={(on) => {
+                  const next = new Set(current);
+                  if (on) next.add(m.id);
+                  else next.delete(m.id);
+                  setPicked(next);
+                }}
+                className="px-4 py-3"
+              >
+                <Avatar name={m.email} size={34} />
+                <span className="min-w-0 flex-1 truncate">{m.email}</span>
+                {m.status !== 'active' && (
+                  <Tag tone={m.status === 'invited' ? 'warn' : 'plain'}>
+                    {m.status === 'invited' ? 'Invited' : 'Paused'}
+                  </Tag>
+                )}
+              </Checkbox>
+            ))}
+          </div>
+          <p className="mt-3 text-mute">
+            Unticking someone removes their access right away, for their keys too. Replies they
+            already sent stay.
+          </p>
+        </>
+      ) : (
+        !members.error && <Note>There are no members yet. Add one on the Members page.</Note>
       )}
-      <p className="mt-3 text-xs text-ink-soft">
-        Unticking someone takes it away right away, from their inbox and their keys. Replies they
-        already sent stay in the threads.
-      </p>
-      <ErrorNote error={save.error ?? people.error} />
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button onClick={() => save.mutate()} disabled={save.isPending || people.isLoading}>
-          {save.isPending ? 'Saving…' : 'Save'}
+      <ErrorNote error={save.error ?? people.error ?? members.error} className="mt-3" />
+    </Dialog>
+  );
+}
+
+/* ── the list ────────────────────────────────────────────────────────── */
+
+type Mailbox = AddressRow & { domain_name: string };
+
+export function MailboxTable({
+  mailboxes,
+  onChanged,
+}: {
+  /** Every mailbox of each domain that's in the list. */
+  mailboxes: Mailbox[];
+  onChanged: () => void;
+}): ReactElement {
+  const [sharing, setSharing] = useState<Mailbox | null>(null);
+  const [removing, setRemoving] = useState<Mailbox | null>(null);
+  const nameOf = (m: Mailbox): string => `${m.local_part}@${m.domain_name}`;
+  return (
+    <>
+      <Table head={['Address', 'Who can open it', '']}>
+        {mailboxes.map((m) => (
+          <tr key={m.id}>
+            <td>
+              {m.private ? (
+                <Mono>{nameOf(m)}</Mono>
+              ) : (
+                <Link
+                  to="/mail/$folder"
+                  params={{ folder: 'inbox' }}
+                  search={{ box: m.id }}
+                  className="hover:underline"
+                >
+                  <Mono>{nameOf(m)}</Mono>
+                </Link>
+              )}
+            </td>
+            <td>
+              <span className="block max-w-[340px] truncate" title={m.shared_with?.join(', ')}>
+                {m.owner_email
+                  ? 'Only the member who signs in with it'
+                  : m.shared_with?.length
+                    ? `Admins and ${m.shared_with.join(', ')}`
+                    : 'Admins only'}
+              </span>
+            </td>
+            <td className="!text-right">
+              {m.owner_email ? (
+                <Tag>Member’s own</Tag>
+              ) : (
+                <span className="inline-flex gap-2">
+                  <Button variant="plain" size="sm" onClick={() => setSharing(m)}>
+                    {m.shared_with?.length ? 'Change access' : 'Share'}
+                  </Button>
+                  <Button variant="danger" size="sm" onClick={() => setRemoving(m)}>
+                    Remove
+                  </Button>
+                </span>
+              )}
+            </td>
+          </tr>
+        ))}
+      </Table>
+      {sharing && (
+        <PeopleDialog
+          address={nameOf(sharing)}
+          addressId={sharing.id}
+          onClose={() => setSharing(null)}
+        />
+      )}
+      {removing && (
+        <RemoveMailbox
+          address={nameOf(removing)}
+          addressId={removing.id}
+          last={mailboxes.filter((m) => m.domain_id === removing.domain_id).length === 1}
+          onDone={onChanged}
+          onClose={() => setRemoving(null)}
+        />
+      )}
+    </>
+  );
+}
+
+/* ── the tab on a domain's page ──────────────────────────────────────── */
+
+export function Mailboxes({
+  d,
+  addresses,
+  loading,
+  error,
+  onRetry,
+  onSetUp,
+  onChanged,
+}: {
+  d: DomainRow;
+  addresses: AddressRow[];
+  loading: boolean;
+  error: unknown;
+  onRetry: () => void;
+  /** Go to the Receiving tab, where the first mailbox is created. */
+  onSetUp: () => void;
+  onChanged: () => void;
+}): ReactElement {
+  const [adding, setAdding] = useState(false);
+  if (loading) return <TableSkeleton rows={3} />;
+  if (error) return <Empty error={error} onRetry={onRetry} />;
+  if (addresses.length === 0) {
+    return (
+      <Empty
+        icon={<Inbox />}
+        title={`No mailboxes on ${d.name} yet`}
+        action={d.status !== 'archived' && <Button onClick={onSetUp}>Set up receiving</Button>}
+      >
+        The first one is created when you set up receiving
+        {d.status === 'archived' ? ', which needs the domain unarchived' : ''}.
+      </Empty>
+    );
+  }
+  return (
+    <>
+      <div className="mb-3 flex flex-wrap items-center gap-3">
+        <p className="min-w-0 flex-[1_1_260px] text-mute">
+          Email to any other address @{d.name} is rejected.
+        </p>
+        <Button onClick={() => setAdding(true)}>
+          <Plus />
+          New mailbox
         </Button>
       </div>
-    </Modal>
+      <MailboxTable
+        mailboxes={addresses.map((a) => ({ ...a, domain_name: d.name }))}
+        onChanged={onChanged}
+      />
+      <p className="px-1.5 pt-3.5 text-mute">
+        A member’s own mailbox is private. Admins can’t open it.
+      </p>
+      {adding && <NewMailbox domains={[d]} onDone={onChanged} onClose={() => setAdding(false)} />}
+    </>
   );
 }

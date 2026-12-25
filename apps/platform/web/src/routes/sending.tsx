@@ -1,10 +1,17 @@
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
+import {
+  ArrowRight,
+  ChartColumn,
+  Clock,
+  MailCheck,
+  MailX,
+  Send,
+  type LucideIcon,
+} from 'lucide-react';
 import { api } from '@/lib/api';
-import { ArrowRight } from 'lucide-react';
-import { Label } from '@/lib/kit';
-import { Badge, Card, Empty, PageHeader } from '@/lib/ui';
+import { Card, Empty, ErrorNote, Page, PageHead, Skeleton, StatusTag, buttonLook } from '@/lib/ui';
 
 export const Route = createFileRoute('/sending')({
   component: Overview,
@@ -43,19 +50,14 @@ interface RecentRow {
   created_at: number;
 }
 
-/** A secondary pill link, for a page header. */
-const linkPill =
-  'inline-flex h-[38px] items-center gap-2 rounded-full border border-line px-4 text-[13px] font-semibold text-ink transition-colors hover:bg-card';
-
 const ago = (ms: number): string => {
-  const delta = Date.now() - ms;
-  if (!Number.isFinite(delta) || delta < 0) return 'just now';
-  const mins = Math.floor(delta / 60_000);
-  if (mins < 1) return 'just now';
-  if (mins < 60) return `${mins}m ago`;
+  const mins = Math.floor((Date.now() - ms) / 60_000);
+  if (!Number.isFinite(mins) || mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
+  if (hours < 24) return `${hours} hour${hours > 1 ? 's' : ''} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days > 1 ? 's' : ''} ago`;
 };
 
 const firstTo = (toJson: string): string => {
@@ -67,111 +69,109 @@ const firstTo = (toJson: string): string => {
 };
 
 function Stat({
+  icon: Icon,
   label,
   value,
   hint,
+  melon = false,
 }: {
+  icon: LucideIcon;
   label: string;
-  value: string;
-  hint?: string;
+  /** Undefined while loading. */
+  value: string | undefined;
+  hint: string;
+  melon?: boolean;
 }): ReactElement {
   return (
-    <div className="p-5">
-      <Label>{label}</Label>
-      <p className="mt-2 text-[26px] font-semibold leading-none tracking-[-0.035em] tabular-nums text-ink">
-        {value}
-      </p>
-      {hint && <p className="mt-2 text-[12.5px] text-ink-soft">{hint}</p>}
+    <div className={`rounded-[22px] p-5 ${melon ? 'k-melon' : 'border border-line bg-card'}`}>
+      <span className="flex items-center gap-2">
+        <Icon aria-hidden className="h-[18px] w-[18px]" />
+        {label}
+      </span>
+      {value === undefined ? (
+        <Skeleton className="mb-2 mt-4 h-8 w-24" />
+      ) : (
+        <b className="my-2 block text-[40px] !font-semibold leading-none tracking-[-0.05em] tabular-nums">
+          {value}
+        </b>
+      )}
+      <span className="text-mute">{value === undefined ? '\u00a0' : hint}</span>
     </div>
   );
 }
 
-/* ── daily sends bar chart ─────────────────────────────────────────
- * 14 UTC days, bars with 4px rounded tops anchored to the baseline,
- * faint gridlines, native tooltips, sparse weekday labels. */
-
-const CHART_GREEN = '#1a7f4e';
 const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-function topRoundRect(x: number, y: number, w: number, h: number, r: number): string {
-  if (h <= 0) return '';
-  const rr = Math.min(r, h, w / 2);
-  return `M${x},${y + h} v${-(h - rr)} q0,${-rr} ${rr},${-rr} h${w - 2 * rr} q${rr},0 ${rr},${rr} v${h - rr} z`;
-}
-
-function DailyChart({ daily }: { daily: { day: string; n: number }[] }): ReactElement {
+/** Emails per UTC day, the last 14 of them, today in Melon. */
+function DailyChart({ daily }: { daily: OverviewData['daily'] }): ReactElement {
   const byDay = new Map(daily.map((d) => [d.day, d.n]));
-  const days: { key: string; label: string; n: number }[] = [];
-  for (let i = 13; i >= 0; i--) {
-    const d = new Date(Date.now() - i * 86_400_000);
+  const days = Array.from({ length: 14 }, (_, i) => {
+    const d = new Date(Date.now() - (13 - i) * 86_400_000);
     const key = d.toISOString().slice(0, 10);
-    days.push({ key, label: WEEKDAY[d.getUTCDay()], n: byDay.get(key) ?? 0 });
-  }
-  const maxN = Math.max(...days.map((d) => d.n));
-  // Three gridlines on a round step (1, 2 or 5 times a power of ten).
-  const rough = Math.max(maxN, 1) / 3;
-  const pow = 10 ** Math.floor(Math.log10(rough));
-  const step = Math.max(1, [1, 2, 5, 10].map((m) => m * pow).find((v) => v >= rough) ?? rough);
-  const top = step * 3;
-
-  const W = 760;
-  const H = 190;
-  const padL = 34;
-  const padB = 20;
-  const padT = 14;
-  const plotW = W - padL - 8;
-  const plotH = H - padT - padB;
-  const bw = Math.min(30, (plotW - 13 * 8) / 14);
-  const gap = (plotW - 14 * bw) / 13;
-  const y = (v: number): number => padT + plotH * (1 - v / top);
-  const hOf = (v: number): number => plotH * (v / top);
-
+    return { key, label: WEEKDAY[d.getUTCDay()]!, n: byDay.get(key) ?? 0 };
+  });
+  const max = Math.max(1, ...days.map((d) => d.n));
   return (
-    <svg
-      viewBox={`0 0 ${W} ${H}`}
-      role="img"
-      aria-label="Emails per day, last 14 days"
-      className="block h-auto w-full"
-    >
-      {[0, step, step * 2, top].map((g) => (
-        <g key={g}>
-          <line x1={padL} x2={W - 8} y1={y(g)} y2={y(g)} stroke="#ece4d6" strokeWidth={1} />
-          <text x={padL - 6} y={y(g) + 3} textAnchor="end" fontSize={10} fill="#8a867f">
-            {g}
-          </text>
-        </g>
+    <ul aria-label="Emails per day, last 14 days" className="mt-4 flex gap-1.5 sm:gap-2">
+      {days.map((d, i) => (
+        <li
+          key={d.key}
+          title={`${d.key}: ${d.n} sent`}
+          className="group min-w-0 flex-1 text-center"
+        >
+          <span className="sr-only">
+            {d.key}: {d.n}
+          </span>
+          <span aria-hidden className="flex h-[210px] flex-col justify-end">
+            <span
+              className={`mb-1 text-xs tabular-nums ${d.n === max ? 'text-ink' : 'text-mute max-sm:hidden'}`}
+            >
+              {d.n > 0 && d.n.toLocaleString()}
+            </span>
+            <span
+              className={`k-grow block rounded-[9px] ${i === 13 ? 'bg-accent' : 'bg-well group-hover:bg-edge'}`}
+              style={{
+                height: d.n ? Math.max(8, (d.n / max) * 185) : 3,
+                animationDelay: `${i * 12}ms`,
+              }}
+            />
+          </span>
+          <span aria-hidden className="mt-2 block text-xs text-mute">
+            <span className="sm:hidden">{d.label[0]}</span>
+            <span className="max-sm:hidden">{d.label}</span>
+          </span>
+        </li>
       ))}
-      {days.map((d, i) => {
-        const x = padL + i * (bw + gap);
-        return (
-          <g key={d.key} className="transition-opacity hover:opacity-80">
-            <title>{`${d.key} · ${d.n} sent`}</title>
-            {/* full-height hit target so hover works on short bars */}
-            <rect x={x} y={padT} width={bw} height={plotH} fill="transparent" />
-            <path d={topRoundRect(x, y(d.n), bw, hOf(d.n), 4)} fill={CHART_GREEN} />
-            <text x={x + bw / 2} y={H - 6} textAnchor="middle" fontSize={10} fill="#8a867f">
-              {d.label}
-            </text>
-            {d.n === maxN && d.n > 0 && (
-              <text
-                x={x + bw / 2}
-                y={y(d.n) - 5}
-                textAnchor="middle"
-                fontSize={10}
-                fontWeight={600}
-                fill="#57534e"
-              >
-                {d.n}
-              </text>
-            )}
-          </g>
-        );
-      })}
-    </svg>
+    </ul>
   );
 }
 
-/* --------------------------------- page ---------------------------------- */
+/** One email in a card's list. */
+function EmailRow({
+  id,
+  title,
+  detail,
+  status,
+}: {
+  id: string;
+  title: string;
+  detail: ReactNode;
+  status: string;
+}): ReactElement {
+  return (
+    <Link
+      to="/emails/$id"
+      params={{ id }}
+      className="-mx-2.5 flex items-center gap-3 rounded-[14px] px-2.5 py-2.5 transition-colors hover:bg-well"
+    >
+      <span className="min-w-0 flex-1">
+        <b className="block truncate">{title}</b>
+        <span className="block truncate text-mute">{detail}</span>
+      </span>
+      <StatusTag status={status} />
+    </Link>
+  );
+}
 
 function Overview(): ReactElement {
   const overview = useQuery({
@@ -193,164 +193,155 @@ function Overview(): ReactElement {
   const fmtRate = (r: number | null): string =>
     r === null ? '-' : `${r.toFixed(r >= 10 ? 0 : 1)}%`;
 
+  const count = (n: number): string => n.toLocaleString();
+  const never = d && !d.lastSendAt && d.daily.length === 0;
+
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <PageHeader
+    <Page>
+      <PageHead
         title="Overview"
-        sub="What this instance sent, and where it stands."
+        sub="Email your apps and people sent, and how it went."
         action={
-          <Link to="/emails" className={linkPill}>
-            Email log <ArrowRight aria-hidden className="h-3.5 w-3.5" />
+          <Link to="/emails" {...buttonLook({ variant: 'plain' })}>
+            Email log
+            <ArrowRight aria-hidden />
           </Link>
         }
       />
+      {overview.error && !d ? (
+        <Empty error={overview.error} onRetry={() => void overview.refetch()} />
+      ) : (
+        <div className="grid gap-3">
+          <div className="grid gap-3 sm:grid-cols-2 min-[1100px]:grid-cols-4">
+            <Stat
+              icon={Send}
+              // Cloudflare's daily cap resets at midnight UTC, so this day does too.
+              label="Sent today (UTC)"
+              value={d && count(d.sentToday)}
+              hint={d?.lastSendAt ? `Last one ${ago(d.lastSendAt)}` : 'Nothing sent yet'}
+            />
+            <Stat
+              icon={MailCheck}
+              melon
+              label="Delivered, 7 days"
+              value={d && fmtRate(deliveredRate)}
+              hint={
+                d && d.last7d > 0
+                  ? `${count(delivered)} of ${count(d.last7d)}`
+                  : 'Nothing sent this week'
+              }
+            />
+            <Stat
+              icon={MailX}
+              label="Bounced, 7 days"
+              value={d && fmtRate(bounceRate)}
+              hint={hardBounces > 0 ? `${count(hardBounces)}, now suppressed` : 'No bounces'}
+            />
+            <Stat
+              icon={Clock}
+              label="Waiting now"
+              value={d && count(d.queuedNow)}
+              hint={d && d.queuedNow > 0 ? 'Sending shortly' : 'Nothing waiting'}
+            />
+          </div>
 
-      {/* One card, four figures, hairlines between them. */}
-      <div className="grid overflow-hidden rounded-2xl border border-line-soft bg-card shadow-[0_20px_50px_-30px_rgba(30,25,18,0.2)] max-sm:divide-y sm:grid-cols-2 sm:[&>*:nth-child(odd)]:border-r lg:grid-cols-4 lg:[&>*:not(:last-child)]:border-r [&>*]:border-paper-deep max-lg:sm:[&>*:nth-child(-n+2)]:border-b">
-        <Stat
-          // Cloudflare's daily cap resets at midnight UTC, so this day does too.
-          label="Sent today (UTC)"
-          value={String(d?.sentToday ?? '-')}
-          hint={d?.lastSendAt ? `last send ${ago(d.lastSendAt)}` : 'no sends yet'}
-        />
-        <Stat
-          label="Delivered · 7d"
-          value={fmtRate(deliveredRate)}
-          hint={d && d.last7d > 0 ? `${delivered} of ${d.last7d} sends` : 'no sends this week'}
-        />
-        <Stat
-          label="Bounce rate · 7d"
-          value={fmtRate(bounceRate)}
-          hint={
-            hardBounces > 0
-              ? `${hardBounces} hard bounce${hardBounces > 1 ? 's' : ''}, auto-suppressed`
-              : 'no hard bounces'
-          }
-        />
-        <Stat
-          label="Queued now"
-          value={String(d?.queuedNow ?? '-')}
-          hint={d && d.queuedNow > 0 ? 'sending shortly' : 'nothing waiting'}
-        />
-      </div>
-
-      <Card title="Emails per day" sub="All sends, last 14 days">
-        {d && d.daily.length > 0 ? (
-          <DailyChart daily={d.daily} />
-        ) : (
-          <Empty error={overview.error} onRetry={() => void overview.refetch()}>
-            {overview.isLoading ? (
-              'Loading…'
-            ) : (
-              <>
-                <b className="mb-1 block text-[15px] font-semibold text-ink">Nothing sent yet</b>
-                No sends in the last 14 days.{' '}
-                <Link to="/keys" className="font-semibold text-accent-deep hover:underline">
+          {never ? (
+            <Empty
+              icon={<ChartColumn />}
+              title="Nothing sent yet"
+              action={
+                <Link to="/keys" {...buttonLook()}>
                   Create an API key
-                </Link>{' '}
-                to start: the API keys page has copy-paste send snippets.
-              </>
-            )}
-          </Empty>
-        )}
-      </Card>
-
-      <div className="grid items-start gap-4 lg:grid-cols-[3fr_2fr]">
-        <Card
-          title="Recent sends"
-          action={
-            <Link
-              to="/emails"
-              className="text-[12.5px] font-semibold text-accent-deep hover:underline"
-            >
-              See all
-            </Link>
-          }
-        >
-          {recent.data?.length ? (
-            <table className="w-full text-left text-[13px]">
-              <tbody className="divide-y divide-paper-deep">
-                {recent.data.map((m) => (
-                  <tr key={m.id}>
-                    <td className="py-2.5 pr-3">
-                      <Link
-                        to="/emails/$id"
-                        params={{ id: m.id }}
-                        className="font-medium hover:text-accent-deep"
-                      >
-                        {m.subject}
-                      </Link>
-                      <p className="mt-0.5 text-xs text-ink-soft">{firstTo(m.to_json)}</p>
-                    </td>
-                    <td className="py-2.5 pr-3">
-                      <Badge status={m.status} />
-                    </td>
-                    <td className="whitespace-nowrap py-2.5 text-right text-xs text-ink-soft tabular-nums">
-                      {ago(m.created_at)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="py-6 text-center text-sm text-ink-soft">
-              {recent.isLoading ? 'Loading…' : 'No emails sent yet.'}
-            </p>
-          )}
-        </Card>
-
-        <Card title="Needs attention" sub="Bounces and failures from the last 7 days">
-          {d?.attention.length ? (
-            <div className="space-y-2">
-              {d.attention.map((a) => (
-                <Link
-                  key={a.id}
-                  to="/emails/$id"
-                  params={{ id: a.id }}
-                  className="block rounded-xl border border-line-soft bg-paper px-3.5 py-2.5 transition hover:border-line"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[12.5px] font-semibold">
-                      {firstTo(a.to_json)}
-                    </span>
-                    <Badge status={a.status} />
-                  </div>
-                  <p className="mt-0.5 truncate font-mono text-[11px] text-ink-soft">
-                    {a.error_code
-                      ? `${a.error_code}${a.error_message ? ` · ${a.error_message}` : ''}`
-                      : (a.error_message ?? ago(a.created_at))}
-                  </p>
                 </Link>
-              ))}
-            </div>
+              }
+            >
+              Create an API key to send from your app, or write an email from the inbox.
+            </Empty>
           ) : (
-            <p className="py-6 text-center text-sm text-ink-soft">
-              {overview.isLoading ? 'Loading…' : 'Nothing needs attention.'}
+            <>
+              <Card title="Emails per day" sub="Last 14 days">
+                {!d ? (
+                  <Skeleton className="mt-4 h-[236px]" />
+                ) : d.daily.length ? (
+                  <DailyChart daily={d.daily} />
+                ) : (
+                  <p className="mt-4 text-mute">Nothing was sent in the last 14 days.</p>
+                )}
+              </Card>
+              <div className="grid items-start gap-3 min-[1180px]:grid-cols-[1.65fr_1fr]">
+                <Card
+                  className="min-w-0"
+                  title="Recent"
+                  action={
+                    <Link to="/emails" {...buttonLook({ variant: 'plain', size: 'sm' })}>
+                      See all
+                    </Link>
+                  }
+                >
+                  <div className="mt-2">
+                    {recent.data?.map((m) => (
+                      <EmailRow
+                        key={m.id}
+                        id={m.id}
+                        title={m.subject || '(no subject)'}
+                        detail={`${firstTo(m.to_json)}, ${ago(m.created_at)}`}
+                        status={m.status}
+                      />
+                    ))}
+                    {recent.isLoading && <Skeleton className="h-40" />}
+                    {recent.data?.length === 0 && <p className="text-mute">No emails sent yet.</p>}
+                    {!recent.data && <ErrorNote error={recent.error} />}
+                  </div>
+                </Card>
+                <Card
+                  className="min-w-0"
+                  title="Needs attention"
+                  sub="Bounced or failed in the last 7 days"
+                >
+                  <div className="mt-2">
+                    {d?.attention.map((a) => (
+                      <EmailRow
+                        key={a.id}
+                        id={a.id}
+                        title={firstTo(a.to_json)}
+                        detail={
+                          [a.error_code, a.error_message].filter(Boolean).join(': ') ||
+                          ago(a.created_at)
+                        }
+                        status={a.status}
+                      />
+                    ))}
+                    {!d && <Skeleton className="h-24" />}
+                    {d?.attention.length === 0 && (
+                      <p className="text-mute">Nothing needs attention.</p>
+                    )}
+                  </div>
+                  {d && d.suppressed7d > 0 && (
+                    <div className="mt-3.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <Link to="/suppressions" {...buttonLook({ variant: 'plain', size: 'sm' })}>
+                        Review suppressions
+                      </Link>
+                      <span className="text-sm text-mute">{count(d.suppressed7d)} this week</span>
+                    </div>
+                  )}
+                </Card>
+              </div>
+            </>
+          )}
+
+          {/* The nightly export lands in the instance's own bucket; there is
+              nothing to configure. */}
+          {d && (
+            <p className={`px-1.5 pt-1.5 ${d.backupFailed?.length ? 'text-bad' : 'text-mute'}`}>
+              {d.lastBackupAt && d.backupFailed?.length
+                ? `The last database backup (${ago(d.lastBackupAt)}) is incomplete: ${d.backupFailed.join(', ')} couldn’t be saved. It runs again tonight at 02:00 UTC.`
+                : d.lastBackupAt
+                  ? `Database backed up ${ago(d.lastBackupAt)}. It runs every night, and the last 14 days are kept.`
+                  : 'The database backs up every night. The first backup is at 02:00 UTC.'}
             </p>
           )}
-          {d && d.suppressed7d > 0 && (
-            <p className="mt-3 text-xs text-ink-soft">
-              {d.suppressed7d} address{d.suppressed7d > 1 ? 'es' : ''} auto-suppressed this week ·{' '}
-              <Link to="/suppressions" className="font-semibold text-accent-deep hover:underline">
-                Review suppressions
-              </Link>
-            </p>
-          )}
-        </Card>
-      </div>
-      {/* Quiet operational line: the nightly export lands in the instance's
-          own bucket, nothing to configure. */}
-      {d && (
-        <p
-          className={`px-1 text-xs leading-relaxed ${d.backupFailed?.length ? 'text-bad' : 'text-ink-soft'}`}
-        >
-          {d.lastBackupAt && d.backupFailed?.length
-            ? `Last backup (${ago(d.lastBackupAt)}) is incomplete: ${d.backupFailed.join(', ')} could not be exported. It runs again tonight at 02:00 UTC.`
-            : d.lastBackupAt
-              ? `Database backed up to your R2 bucket ${ago(d.lastBackupAt)} · nightly, last 14 days kept`
-              : 'Database backs up nightly to your R2 bucket (backups/) · first run at 02:00 UTC'}
-        </p>
+        </div>
       )}
-    </div>
+    </Page>
   );
 }

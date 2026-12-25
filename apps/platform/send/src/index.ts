@@ -26,6 +26,8 @@ import {
   type StoredAttachment,
   pageLimit,
   contentDisposition,
+  refreshThread,
+  snippetOf,
 } from '@postey/shared';
 import type { Bindings } from './types';
 import { deliverNow } from './deliver';
@@ -761,6 +763,11 @@ async function listReplies(c: AppCtx): Promise<Response> {
   where.push(scope.sql);
   binds.push(scope.bind);
   if (unreadOnly) where.push('m.read_at IS NULL');
+  // Spam, Trash and mail being deleted aren't replies anyone wants acted on.
+  where.push(
+    `NOT EXISTS (SELECT 1 FROM mail_threads t WHERE t.address_id = m.address_id AND t.id = m.thread_id
+       AND t.folder IN ('spam', 'trash', 'gone'))`
+  );
   return listPage(c, {
     table: 'inbox_messages',
     cols: `m.id, m.from_email, m.from_name, m.to_email, m.subject, m.snippet,
@@ -796,17 +803,22 @@ async function getReply(c: AppCtx): Promise<Response> {
   // exactly like a human opening the thread.
   if (!row.read_at) {
     c.executionCtx.waitUntil(
-      c.env.DB.prepare('UPDATE inbox_messages SET read_at = ? WHERE id = ? AND read_at IS NULL')
-        .bind(Date.now(), row.id)
-        .run()
+      c.env.DB.batch([
+        c.env.DB.prepare(
+          'UPDATE inbox_messages SET read_at = ? WHERE id = ? AND read_at IS NULL'
+        ).bind(Date.now(), row.id),
+        ...refreshThread(c.env.DB, (row.thread_id ?? row.id) as string, row.address_id as string),
+      ])
         .then(() => undefined)
         .catch(() => undefined)
     );
   }
-  const { body_r2_key: _key, ...rest } = row;
+  const { body_r2_key: _key, indexed_at: _i, files_json: _f, to_json, cc_json, ...rest } = row;
   return c.json({
     data: {
       ...rest,
+      to: to_json ? (JSON.parse(String(to_json)) as string[]) : [row.to_email],
+      cc: cc_json ? (JSON.parse(String(cc_json)) as string[]) : [],
       text: content.text,
       html: content.html,
       attachments: (content.attachments ?? []).map(({ key: _k, ...meta }, index) => ({
@@ -1041,11 +1053,14 @@ async function getConversation(c: AppCtx): Promise<Response> {
     .map(({ r }) => r.id as string);
   if (unread.length > 0) {
     c.executionCtx.waitUntil(
-      c.env.DB.prepare(
-        `UPDATE inbox_messages SET read_at = ? WHERE id IN (${unread.map(() => '?').join(', ')}) AND read_at IS NULL`
-      )
-        .bind(Date.now(), ...unread)
-        .run()
+      c.env.DB.batch([
+        c.env.DB.prepare(
+          `UPDATE inbox_messages SET read_at = ? WHERE id IN (${unread.map(() => '?').join(', ')}) AND read_at IS NULL`
+        ).bind(Date.now(), ...unread),
+        ...[...new Set(inbound.map((r) => r.address_id as string))].flatMap((box) =>
+          refreshThread(c.env.DB, threadId, box)
+        ),
+      ])
         .then(() => undefined)
         .catch(() => undefined)
     );
@@ -1188,8 +1203,9 @@ async function replyToInbound(c: AppCtx): Promise<Response> {
       await c.env.DB.batch([
         c.env.DB.prepare(
           `INSERT INTO messages (id, thread_id, domain_id, api_key_id, from_email, to_json, reply_to, subject,
-             body_r2_key, status, in_reply_to_inbox_id, idempotency_key, request_hash, sent_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending', ?, ?, ?, ?, ?)`
+             body_r2_key, status, in_reply_to_inbox_id, idempotency_key, request_hash, sent_by, created_at,
+             mailbox_id, snippet)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'sending', ?, ?, ?, ?, ?, ?, ?)`
         ).bind(
           id,
           inbound.thread_id ?? inbound.id,
@@ -1204,7 +1220,9 @@ async function replyToInbound(c: AppCtx): Promise<Response> {
           idem,
           requestHash,
           key.owner_email,
-          now
+          now,
+          inbound.address_id,
+          snippetOf(text, null) || null
         ),
         c.env.DB.prepare(
           "INSERT INTO message_recipients (message_id, address, kind, status, updated_at) VALUES (?, ?, 'to', 'queued', ?)"
@@ -1212,6 +1230,7 @@ async function replyToInbound(c: AppCtx): Promise<Response> {
         c.env.DB.prepare(
           "INSERT INTO message_events (id, message_id, event, meta_json, created_at) VALUES (?, ?, 'queued', ?, ?)"
         ).bind(newId('evt'), id, JSON.stringify({ reply_to: inbound.id }), now),
+        ...refreshThread(c.env.DB, inbound.thread_id ?? inbound.id, inbound.address_id),
       ]);
     } catch (err) {
       // Two identical requests raced; the other one owns the send.

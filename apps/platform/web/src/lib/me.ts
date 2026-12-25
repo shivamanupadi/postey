@@ -22,4 +22,4 @@ export function useMe(enabled = true) {
 }
 
 /** Pages a member can open; anything else sends them to their inbox. */
-export const MEMBER_PATHS = ['/inbox', '/keys', '/mcp'];
+export const MEMBER_PATHS = ['/mail', '/inbox', '/contacts', '/settings', '/keys', '/mcp'];

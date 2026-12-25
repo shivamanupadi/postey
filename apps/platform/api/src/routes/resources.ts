@@ -287,6 +287,14 @@ app.delete('/suppressions/:id', async (c) => {
 /* The old regex (no dot after "email.") rejected email.reply.received - the
  * exact strings the dispatchers emit are the only valid subscriptions. */
 const VALID_WEBHOOK_EVENTS = new Set(['*', ...EVENT_TYPES.map((t) => `email.${t}`)]);
+/** Deliveries carry people's addresses and email text: https only. */
+const webhookUrl = z
+  .string()
+  .url()
+  .max(2048)
+  .refine((u) => /^https:\/\//i.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)[:/]/i.test(u), {
+    message: 'The address must start with https://',
+  });
 const webhookEvents = z
   .array(z.string().refine((e) => VALID_WEBHOOK_EVENTS.has(e), 'Unknown event type'))
   .min(1)
@@ -315,7 +323,7 @@ app.get('/webhooks/:id/secret', async (c) => {
 
 app.post(
   '/webhooks',
-  validate('json', z.object({ url: z.string().url().max(2048), events: webhookEvents })),
+  validate('json', z.object({ url: webhookUrl, events: webhookEvents })),
   async (c) => {
     const { url, events } = c.req.valid('json');
     const id = newId('wh');
@@ -334,7 +342,7 @@ app.put(
   validate(
     'json',
     z.object({
-      url: z.string().url().max(2048).optional(),
+      url: webhookUrl.optional(),
       events: webhookEvents.optional(),
       enabled: z.boolean().optional(),
     })

@@ -30,7 +30,9 @@ describe('received-mail sanitizer', () => {
   });
 
   test('holds back remote images and counts them, unless allowed', () => {
-    const blocked = clean('<img src="https://tracker.example/p.gif"><img src="https://t.example/b.gif">');
+    const blocked = clean(
+      '<img src="https://tracker.example/p.gif"><img src="https://t.example/b.gif">'
+    );
     expect(blocked.html).not.toContain('<img');
     expect(blocked.blocked).toBe(2);
 
@@ -69,7 +71,19 @@ describe('safeNext (post-login redirect)', () => {
   });
 
   test('refuses anything that could leave the origin or loop', () => {
-    for (const bad of ['//evil.com', '/\\evil.com', 'https://evil.com', 'evil', '', null, '/login?x=1']) {
+    for (const bad of [
+      '//evil.com',
+      '/\\evil.com',
+      '/\t/evil.com',
+      '/.//evil.com',
+      '/\n\\evil.com',
+      'https://evil.com',
+      'evil',
+      '',
+      null,
+      '/login?x=1',
+      '/./login',
+    ]) {
       expect(safeNext(bad)).toBeNull();
     }
   });

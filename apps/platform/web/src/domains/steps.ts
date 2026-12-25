@@ -64,14 +64,14 @@ export function buildSteps(
       state: isRefused || stopped(d) ? 'warn' : 'now',
       title: `Add ${d.name} to Email Sending`,
       status: isRefused
-        ? 'Test send refused'
+        ? 'Cloudflare refused the test email'
         : dkim
           ? `Sending a test email to ${to}`
           : stopped(d)
-            ? 'Cloudflare stopped accepting sends'
+            ? 'Cloudflare stopped accepting email from this domain'
             : found !== null
-              ? `Looking for DKIM · ${found} of 3 records`
-              : 'Looking for DKIM',
+              ? `Looking for DNS records, ${found} of 3 found`
+              : 'Looking for DNS records',
       live: !isRefused,
       optional: false,
       hasBody: true,
@@ -85,9 +85,9 @@ export function buildSteps(
       lane: 'Receiving',
       state: mx ? 'done' : 'now',
       title: sub
-        ? `Add ${label} to Email Routing under ${zone}`
+        ? `Add ${label} to Email Routing in ${zone}`
         : `Turn on Email Routing for ${d.name}`,
-      status: mx ? 'MX records found' : 'Looking for MX records',
+      status: mx ? 'DNS records found' : 'Looking for DNS records',
       live: !mx,
       optional: false,
       hasBody: !mx,
@@ -103,17 +103,17 @@ export function buildSteps(
       state: missing ? 'warn' : mx ? 'now' : 'wait',
       title:
         r.state === 'on'
-          ? `Mail to ${d.name} isn't reaching Postey`
-          : 'Point the catch-all at Postey',
+          ? `Email to ${d.name} isn’t reaching Postey`
+          : 'Send the catch-all to Postey',
       status: missing
-        ? `Test email ${fmtWhen(r.test.sent_at)} didn't arrive`
+        ? `The test email from ${fmtWhen(r.test.sent_at)} didn’t arrive`
         : testInFlight(d)
           ? 'Test email on its way'
           : !mx
-            ? 'After Email Routing'
+            ? 'After Email Routing is on'
             : active
-              ? `Waiting for mail to ${first}`
-              : 'Test email waits for sending',
+              ? `Waiting for email to ${first}`
+              : 'The test email needs sending on first',
       live: testInFlight(d) || (mx && active && !missing),
       optional: false,
       hasBody: true,

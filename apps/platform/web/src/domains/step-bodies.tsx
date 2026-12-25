@@ -4,7 +4,7 @@
  * it is done. One component per step; steps.ts decides which ones exist.
  */
 import type { ReactElement } from 'react';
-import { ErrorNote } from '@/lib/ui';
+import { Button, ErrorNote, Note } from '@/lib/ui';
 import { commands, type Cloudflare } from './cloudflare';
 import {
   placeOf,
@@ -14,8 +14,7 @@ import {
   type AddressRow,
   type SetupDetail,
 } from './model';
-import { Btn, OpenLink } from '@/lib/kit';
-import { Alternative, Callout, Clicks, Command, Note, Ui, Val, Ways, WorkerName } from './parts';
+import { Alternative, Clicks, Command, OpenLink, Ui, Val, Ways, WorkerName } from './parts';
 import { firstAddress, type StepKey } from './steps';
 
 interface Action {
@@ -46,22 +45,30 @@ export function StepBody({ step, ctx }: { step: StepKey; ctx: StepContext }): Re
   );
 }
 
-/* ── Sending: add the domain to Email Sending ──────────────────────── */
+/* ── Sending: add the domain to Email Sending ────────────────────────── */
 
 function SendingBody({ detail, cf, me, retry }: StepContext): ReactElement {
   const d = detail.domain;
   const { zone, label } = placeOf(d, detail.zone);
   const dkim = d.dns_ready === true;
   const to = d.verify?.to ?? me ?? 'you';
+  const isRefused = refused(d);
   return (
     <>
       {stopped(d) && !dkim && (
-        <Callout tone="alert">
-          Sending was on until Cloudflare refused a send from {d.name}: it&apos;s no longer in Email
+        <Note tone="bad">
+          Sending worked until Cloudflare refused an email from {d.name}: it’s no longer in Email
           Sending for this account. Add it again and Postey turns sending back on by itself.
-        </Callout>
+        </Note>
       )}
-      {!dkim && (
+      {isRefused && (
+        <Note tone="bad">
+          The DNS records exist, but this Cloudflare account can’t send from {d.name}
+          {d.verify?.error ? ` (${d.verify.error})` : ''}. It’s probably in Email Sending on a
+          different account. Add it in this one, then try again.
+        </Note>
+      )}
+      {(!dkim || isRefused) && (
         <Ways
           dashboard={
             <>
@@ -71,14 +78,14 @@ function SendingBody({ detail, cf, me, retry }: StepContext): ReactElement {
                     Open <Ui>Email Sending</Ui> and choose <Ui>+ Onboard Domain</Ui>.
                   </>,
                   <>
-                    <Ui>Zone</Ui>: <Val>{zone}</Val> ·{' '}
+                    <Ui>Zone</Ui>: <Val>{zone}</Val>.{' '}
                     {label ? (
                       <>
-                        <Ui>Subdomain</Ui>: <Val>{label}</Val>
+                        <Ui>Subdomain</Ui>: <Val>{label}</Val>.
                       </>
                     ) : (
                       <>
-                        leave <Ui>Subdomain</Ui> blank
+                        Leave <Ui>Subdomain</Ui> empty.
                       </>
                     )}
                   </>,
@@ -93,37 +100,25 @@ function SendingBody({ detail, cf, me, retry }: StepContext): ReactElement {
           terminal={<Command text={commands.sendingOnboard(zone, d.name)} />}
         />
       )}
-      {refused(d) ? (
+      {isRefused ? (
         <>
-          <Callout tone="alert">
-            The records exist, but this instance&apos;s Cloudflare account couldn&apos;t send from{' '}
-            {d.name}
-            {d.verify?.error ? ` (${d.verify.error})` : ''}. It&apos;s most likely in Email Sending
-            on a different account. Add it in this one, then try again.
-          </Callout>
-          <Btn
-            variant="secondary"
-            size="sm"
-            className="w-fit"
-            onClick={retry.run}
-            disabled={retry.busy}
-          >
+          <Button variant="plain" className="w-fit" onClick={retry.run} disabled={retry.busy}>
             {retry.busy ? 'Sending…' : 'Try again'}
-          </Btn>
+          </Button>
           <ErrorNote error={retry.error} />
         </>
       ) : (
-        <Note>
-          {dkim
-            ? `The DKIM record is there. A test email to ${to} proves it's this account.`
-            : `Once the DKIM record shows up, Postey emails ${to} a test to prove it's this account.`}
-        </Note>
+        dkim && (
+          <p className="text-mute">
+            The DNS records are there. The test email to {to} proves the domain is in this account.
+          </p>
+        )
       )}
     </>
   );
 }
 
-/* ── Receiving: turn on Email Routing ──────────────────────────────── */
+/* ── Receiving: turn on Email Routing ────────────────────────────────── */
 
 function RoutingBody({ detail, cf }: StepContext): ReactElement {
   const d = detail.domain;
@@ -132,18 +127,18 @@ function RoutingBody({ detail, cf }: StepContext): ReactElement {
   const apexOff = sub && detail.zone !== null && !detail.zone.apex_routing;
   return (
     <>
-      {sub && apexOff && (
-        <Callout tone="caution">
-          {zone} isn&apos;t on Email Routing yet, so turn it on for {zone} first. That moves {zone}
-          &apos;s own MX records to Cloudflare; if {zone} gets mail somewhere else today, check with
-          whoever runs it.
-        </Callout>
+      {apexOff && (
+        <Note tone="warn">
+          {zone} isn’t on Email Routing yet, so turn it on for {zone} first. That moves email for{' '}
+          {zone} itself to Cloudflare. If {zone} gets email somewhere else today, check with whoever
+          runs it.
+        </Note>
       )}
       {!sub && (
-        <Callout tone="caution">
-          This replaces {d.name}&apos;s MX records. If {d.name} already receives mail somewhere
-          else, that mail moves to Cloudflare.
-        </Callout>
+        <Note tone="warn">
+          This replaces where {d.name} gets its email (its MX records). If it already receives email
+          somewhere else, that email moves to Cloudflare.
+        </Note>
       )}
       <Ways
         dashboard={
@@ -154,21 +149,23 @@ function RoutingBody({ detail, cf }: StepContext): ReactElement {
                   ...(apexOff
                     ? [
                         <>
-                          <Ui>Email Routing</Ui> › <Ui>+ Onboard Domain</Ui> › <Val>{zone}</Val> ›{' '}
-                          <Ui>Verify and activate</Ui>
+                          <Ui>Email Routing</Ui>, <Ui>+ Onboard Domain</Ui>, <Val>{zone}</Val>, then{' '}
+                          <Ui>Verify and activate</Ui>.
                         </>,
                       ]
                     : []),
                   <>
-                    <Ui>Email Routing</Ui> › <Val>{zone}</Val> › <Ui>Settings</Ui>
+                    <Ui>Email Routing</Ui>, then <Val>{zone}</Val>, then <Ui>Settings</Ui>.
                   </>,
                   <>
-                    Under <Ui>Subdomains</Ui>, type <Val>{label}</Val> before <Val>.{zone}</Val> ›{' '}
-                    <Ui>Add</Ui>
+                    Under <Ui>Subdomains</Ui>, type <Val>{label}</Val> before <Val>.{zone}</Val> and
+                    choose <Ui>Add</Ui>.
                   </>,
                 ]}
               />
-              <Note>Don&apos;t use Onboard Domain for {d.name}: it only lists whole zones.</Note>
+              <p className="text-mute">
+                Don’t use Onboard Domain for {d.name}: it only lists main domains.
+              </p>
               <OpenLink href={cf.zone(d.zone_id, 'settings')}>
                 Open {d.zone_id ? `${zone} settings` : 'Email Routing'}
               </OpenLink>
@@ -181,7 +178,7 @@ function RoutingBody({ detail, cf }: StepContext): ReactElement {
                     Open <Ui>Email Routing</Ui> and choose <Ui>+ Onboard Domain</Ui>.
                   </>,
                   <>
-                    <Ui>Zone</Ui>: <Val>{d.name}</Val>
+                    <Ui>Zone</Ui>: <Val>{d.name}</Val>.
                   </>,
                   <>
                     Choose <Ui>Continue</Ui>, then <Ui>Verify and activate</Ui>.
@@ -203,14 +200,13 @@ function RoutingBody({ detail, cf }: StepContext): ReactElement {
   );
 }
 
-/* ── Receiving: send the zone's mail to Postey ─────────────────────── */
+/* ── Receiving: send the zone's email to Postey ──────────────────────── */
 
 function CatchAllBody({ detail, cf, addresses, test }: StepContext): ReactElement {
   const d = detail.domain;
   const { zone, sub } = placeOf(d, detail.zone);
   const r = d.receiving;
   const active = d.status === 'active';
-  const mx = r.mx === true;
   const missing = r.test_missing;
   const working = r.state === 'on';
   const first = firstAddress(d, addresses);
@@ -218,17 +214,18 @@ function CatchAllBody({ detail, cf, addresses, test }: StepContext): ReactElemen
   return (
     <>
       {missing && (
-        <Callout tone="alert">
-          The test email to {r.test.to ?? first} never reached <WorkerName name={cf.inbound} />. On{' '}
-          {zone}&apos;s routing rules the catch-all is off, set to Drop or Send to an email, or
-          points at another Worker.
-        </Callout>
+        <Note tone="bad">
+          The test email to {r.test.to ?? first} never reached{' '}
+          {cf.inbound ?? 'Postey’s inbound Worker'}. In the routing rules of {zone}, the catch-all
+          is off, set to Drop or to forward to an email, or points at another Worker.
+        </Note>
       )}
       {sub && !working && (
-        <Note>
-          The catch-all covers every address in {zone}, so {zone}&apos;s unmatched mail also comes
-          here and is rejected. Explicit rules like hi@{zone} keep working.
-        </Note>
+        <p className="text-mute">
+          The catch-all covers every address in {zone}. Email to an address there without a rule of
+          its own also comes to Postey and is rejected. Rules you already have, like one for hi@
+          {zone}, keep working.
+        </p>
       )}
       <Ways
         dashboard={
@@ -236,12 +233,12 @@ function CatchAllBody({ detail, cf, addresses, test }: StepContext): ReactElemen
             <Clicks
               items={[
                 <>
-                  <Ui>Email Routing</Ui> › <Val>{zone}</Val> › <Ui>Routing rules</Ui> ›{' '}
-                  <Ui>Catch-all</Ui> <Ui>⋯</Ui> › <Ui>Edit</Ui>
+                  <Ui>Email Routing</Ui>, <Val>{zone}</Val>, <Ui>Routing rules</Ui>,{' '}
+                  <Ui>Catch-all</Ui>, <Ui>⋯</Ui>, <Ui>Edit</Ui>.
                 </>,
                 <>
-                  <Ui>Send to a Worker</Ui> › <WorkerName name={cf.inbound} /> › <Ui>Save</Ui>, and
-                  check the row reads <Ui>Active</Ui>
+                  <Ui>Send to a Worker</Ui>, choose <WorkerName name={cf.inbound} />, <Ui>Save</Ui>.
+                  Check the row says <Ui>Active</Ui>.
                 </>,
               ]}
             />
@@ -252,126 +249,120 @@ function CatchAllBody({ detail, cf, addresses, test }: StepContext): ReactElemen
         }
         terminal={
           <>
-            {missing && <Command text={commands.catchAllGet(zone)} />}
-            <Command text={commands.catchAllToWorker(zone, cf.inbound)} />
+            {missing && (
+              <Command
+                about="See where the catch-all goes now:"
+                text={commands.catchAllGet(zone)}
+              />
+            )}
+            <Command
+              about={missing ? 'Then send it to Postey:' : undefined}
+              text={commands.catchAllToWorker(zone, cf.inbound)}
+            />
           </>
         }
       />
-      {mx && active && !testInFlight(d) && (
-        <Btn
-          variant="secondary"
-          size="sm"
-          className="w-fit"
-          onClick={test.run}
-          disabled={test.busy}
-        >
-          {test.busy ? 'Sending…' : missing ? "I've fixed it · send another" : 'Send a test email'}
-        </Btn>
+      {r.mx === true && active && !testInFlight(d) && (
+        <Button variant="plain" className="w-fit" onClick={test.run} disabled={test.busy}>
+          {test.busy ? 'Sending…' : missing ? 'I fixed it, send another test' : 'Send a test email'}
+        </Button>
       )}
       <ErrorNote error={test.error} />
-      <Alternative label="Already using the catch-all? Add a rule per address instead">
+      {!working && !active && (
+        <p className="text-mute">Or send any email to {first} yourself. It counts the same.</p>
+      )}
+      <Alternative label="Already using the catch-all? Add one rule per address instead">
         <Ways
           dashboard={
             <>
               <Clicks
                 items={[
                   <>
-                    <Ui>Routing rules</Ui> › <Ui>+ Create routing rule</Ui>
+                    <Ui>Routing rules</Ui>, then <Ui>+ Create routing rule</Ui>.
                   </>,
                   <>
-                    <Ui>Email pattern</Ui>: <Val>{locals[0]}</Val> @ <Val>{d.name}</Val> ·{' '}
-                    <Ui>Send to a Worker</Ui> › <WorkerName name={cf.inbound} /> › <Ui>Save</Ui>
+                    <Ui>Email pattern</Ui>: <Val>{locals[0]}</Val> @ <Val>{d.name}</Val>.{' '}
+                    <Ui>Send to a Worker</Ui>, <WorkerName name={cf.inbound} />, <Ui>Save</Ui>.
                   </>,
                 ]}
               />
               <OpenLink href={cf.zone(d.zone_id, 'new-rule')}>Create a routing rule</OpenLink>
             </>
           }
-          terminal={
-            <>
-              {locals.map((lp) => (
-                <Command
-                  key={lp}
-                  text={commands.ruleToWorker(zone, `${lp}@${d.name}`, cf.inbound)}
-                />
-              ))}
-            </>
-          }
+          terminal={locals.map((lp) => (
+            <Command key={lp} text={commands.ruleToWorker(zone, `${lp}@${d.name}`, cf.inbound)} />
+          ))}
         />
-        <Note>
-          One rule per address, including ones you add later. Postey&apos;s test email goes to{' '}
-          {first}, so that rule is enough to prove receiving.
-        </Note>
+        <p className="text-mute">
+          You need one rule for each address, including ones you add later. Postey’s test email goes
+          to {first}, so that rule is enough to prove receiving.
+        </p>
       </Alternative>
-      {!working && !active && (
-        <Note>Or send any email to {first} yourself. It counts the same.</Note>
-      )}
     </>
   );
 }
 
-/* ── Sending: delivery tracking (optional) ─────────────────────────── */
+/* ── Sending: delivery tracking (optional) ───────────────────────────── */
 
 function EventsBody({ detail, cf }: StepContext): ReactElement {
   const d = detail.domain;
   const { zone } = placeOf(d, detail.zone);
-  const queue = cf.queue ?? '…-events-queue';
+  const queue = cf.queue ?? 'your …-events-queue';
   return (
-    <>
-      <Note>
-        Without it, email from {d.name} shows &quot;sent&quot; and never delivered or bounced.
-      </Note>
-      <Ways
-        dashboard={
-          <>
-            <Clicks
-              items={[
-                <>
-                  <Ui>Queues</Ui> › <Val>{queue}</Val> › <Ui>Subscriptions</Ui> ›{' '}
-                  <Ui>Subscribe to events</Ui>
-                </>,
-                <>
-                  <Ui>Name</Ui>: anything, like <Val>postey-{d.name.replace(/\./g, '-')}</Val>
-                </>,
-                <>
-                  <Ui>Source</Ui>: <Val>Email Service</Val> · <Ui>Email Service</Ui>:{' '}
-                  <Val>{d.name}</Val>
-                </>,
-                <>
-                  <Ui>Events</Ui>: select all six › <Ui>Create</Ui>
-                </>,
-              ]}
-            />
-            <OpenLink href={cf.queues}>Open Queues</OpenLink>
-          </>
-        }
-        terminal={
-          <>
-            <Note>
-              First, find the ID of <Val>{queue}</Val>:
-            </Note>
-            <Command text={commands.queuesList} />
-            {!d.zone_id && (
+    <Ways
+      dashboard={
+        <>
+          <Clicks
+            items={[
               <>
-                <Note>And the ID of the zone {zone}:</Note>
-                <Command text={commands.zoneId(zone)} />
+                <Ui>Queues</Ui>, then <Val>{queue}</Val>, <Ui>Subscriptions</Ui>,{' '}
+                <Ui>Subscribe to events</Ui>.
+              </>,
+              <>
+                <Ui>Name</Ui>: anything, like <Val>postey-{d.name.replace(/\./g, '-')}</Val>.
+              </>,
+              <>
+                <Ui>Source</Ui>: Email Service. <Ui>Email Service</Ui>: <Val>{d.name}</Val>.
+              </>,
+              <>
+                <Ui>Events</Ui>: select all six, then <Ui>Create</Ui>.
+              </>,
+            ]}
+          />
+          <OpenLink href={cf.queues}>Open Queues</OpenLink>
+        </>
+      }
+      terminal={
+        <>
+          <Command
+            about={
+              <>
+                First, find the ID of <Val>{queue}</Val>:
               </>
-            )}
-            <Note>
-              Then subscribe the queue, with <Val>QUEUE_ID</Val>
-              {!d.zone_id && (
-                <>
-                  {' '}
-                  and <Val>ZONE_ID</Val>
-                </>
-              )}{' '}
-              replaced:
-            </Note>
-            <Command text={commands.deliveryEvents(d.name, d.zone_id)} />
-          </>
-        }
-      />
-    </>
+            }
+            text={commands.queuesList}
+          />
+          {!d.zone_id && (
+            <Command about={<>And the ID of the zone {zone}:</>} text={commands.zoneId(zone)} />
+          )}
+          <Command
+            about={
+              <>
+                Then subscribe the queue. Replace <Val>QUEUE_ID</Val>
+                {!d.zone_id && (
+                  <>
+                    {' '}
+                    and <Val>ZONE_ID</Val>
+                  </>
+                )}{' '}
+                first:
+              </>
+            }
+            text={commands.deliveryEvents(d.name, d.zone_id)}
+          />
+        </>
+      }
+    />
   );
 }
 

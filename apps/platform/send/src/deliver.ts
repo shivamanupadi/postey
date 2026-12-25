@@ -105,7 +105,7 @@ export async function deliverNow(
   let response: { messageId?: string } | undefined;
   /** Copies Cloudflare refused, by the address they were addressed to. */
   const refused: { to: string; err: Error & { code?: string } }[] = [];
-  for (const envelope of envelopes) {
+  for (const [i, envelope] of envelopes.entries()) {
     try {
       const accepted = await env.EMAIL.send({
         to: envelope.to,
@@ -124,7 +124,11 @@ export async function deliverNow(
       const err = raw as Error & { code?: string };
       refused.push({ to: envelope.to[0] ?? '', err });
       // A cap or rate limit refuses every remaining copy too.
-      if (err.code === 'E_DAILY_LIMIT_EXCEEDED' || err.code === 'E_RATE_LIMIT_EXCEEDED') break;
+      if (err.code === 'E_DAILY_LIMIT_EXCEEDED' || err.code === 'E_RATE_LIMIT_EXCEEDED') {
+        // Recorded as failed, or the copies never tried would count as sent.
+        for (const rest of envelopes.slice(i + 1)) refused.push({ to: rest.to[0] ?? '', err });
+        break;
+      }
     }
   }
 

@@ -1,23 +1,26 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { X } from 'lucide-react';
+import { LayoutTemplate, Plus } from 'lucide-react';
 import { api, fmtTime, fmtWhen } from '@/lib/api';
-import { EmptyState } from '@/lib/kit';
-import { Sticker } from '@/lib/stickers';
 import {
   Button,
-  ConfirmDialog,
+  Confirm,
+  Dialog,
   Dropdown,
   Empty,
   ErrorNote,
   Field,
   Input,
-  Modal,
-  PageHeader,
-  Segmented,
+  Mono,
+  Note,
+  Page,
+  PageHead,
+  Seg,
+  Skeleton,
   Table,
-  useEscapeLayer,
+  TableSkeleton,
+  toast,
 } from '@/lib/ui';
 
 export const Route = createFileRoute('/templates')({
@@ -37,24 +40,31 @@ interface TemplateRow {
   updated_at: number;
 }
 
-const empty = { slug: '', name: '', subject: '', html: '', text: '', domain_id: '' };
+interface DomainOption {
+  id: string;
+  name: string;
+}
+
+/** Domains that can send, for the scope and the test. */
+function useActiveDomains(): DomainOption[] {
+  const domains = useQuery({
+    queryKey: ['domains'],
+    queryFn: () => api.get<(DomainOption & { status: string })[]>('/api/domains'),
+  });
+  return domains.data?.filter((d) => d.status === 'active') ?? [];
+}
 
 const CodeEditor = lazy(() => import('@/lib/code-editor'));
 
-function EditorFallback(): ReactElement {
-  return (
-    <div className="flex h-full min-h-[200px] items-center justify-center bg-card text-xs text-ink-soft">
-      Loading editor…
-    </div>
-  );
-}
+/* ── the preview ─────────────────────────────────────────────────────── */
 
-/** Sample values substituted into the live preview. */
+/** What the preview puts in the blanks. */
 const SAMPLE: Record<string, string> = {
-  name: 'Shiva',
-  product: 'Acme',
-  company: 'Acme',
-  email: 'shiva@example.com',
+  name: 'Hana',
+  product: 'Bloom',
+  company: 'Bloom',
+  email: 'hana@example.com',
+  order: '#20418',
   cta_url: '#',
   url: '#',
 };
@@ -69,9 +79,8 @@ const fillVars = (s: string): string =>
 
 /**
  * Double-buffered preview: rewriting one iframe's srcdoc reloads its document
- * and flashes white on every keystroke. Instead, write the new content into
- * the hidden back-buffer iframe and swap the two only once it has loaded -
- * the visible document is never mid-reload.
+ * and flashes white on every keystroke. So new content goes into a hidden
+ * second iframe, and the two swap once it has loaded.
  */
 function PreviewFrame({ html }: { html: string }): ReactElement {
   const frameA = useRef<HTMLIFrameElement>(null);
@@ -97,15 +106,17 @@ function PreviewFrame({ html }: { html: string }): ReactElement {
     `absolute inset-0 h-full w-full bg-white ${visible ? '' : 'invisible'}`;
   return (
     <div className="relative min-h-0 flex-1 bg-white">
-      <iframe ref={frameA} title="preview" sandbox="" className={frameClass(front === 0)} />
-      <iframe ref={frameB} title="preview buffer" sandbox="" className={frameClass(front === 1)} />
+      <iframe ref={frameA} title="Preview" sandbox="" className={frameClass(front === 0)} />
+      <iframe ref={frameB} title="Next preview" sandbox="" className={frameClass(front === 1)} />
     </div>
   );
 }
 
-/** Sends the sample-filled preview to a real inbox through the dashboard's
- *  test-send endpoint. Outside the email log by design. */
-function TestSendModal({
+/* ── sending a test ──────────────────────────────────────────────────── */
+
+/** Sends the preview to a real inbox through the dashboard's test endpoint,
+ *  which stays out of the email log. */
+function TestDialog({
   subject,
   html,
   text,
@@ -116,7 +127,7 @@ function TestSendModal({
   subject: string;
   html: string | null;
   text: string | null;
-  domains: { id: string; name: string }[];
+  domains: DomainOption[];
   defaultDomainId: string;
   onClose: () => void;
 }): ReactElement {
@@ -125,25 +136,33 @@ function TestSendModal({
     queryFn: () => api.get<{ email: string }>('/api/me'),
     staleTime: Infinity,
   });
-  const [to, setTo] = useState('');
-  const [domainId, setDomainId] = useState(
-    domains.some((d) => d.id === defaultDomainId) ? defaultDomainId : (domains[0]?.id ?? '')
-  );
-  useEffect(() => {
-    if (me.data?.email) setTo((prev) => prev || me.data.email);
-  }, [me.data]);
-
+  const [to, setTo] = useState(me.data?.email ?? '');
+  const [picked, setPicked] = useState(defaultDomainId);
+  const domainId = domains.some((d) => d.id === picked) ? picked : (domains[0]?.id ?? '');
   const send = useMutation({
-    mutationFn: () => api.post('/api/test-send', { to, subject, html, text, domain_id: domainId }),
+    mutationFn: (address: string) =>
+      api.post('/api/test-send', { to: address, subject, html, text, domain_id: domainId }),
   });
-
+  const ready = !send.isPending && Boolean(to) && domains.length > 0;
   return (
-    <Modal
-      title="Send a test email"
-      sub="Sends the preview - sample values filled in - to a real inbox."
+    <Dialog
+      size="sm"
+      title="Send a test"
+      sub="Sends the preview, with the sample words, to a real inbox."
       onClose={onClose}
+      onSubmit={() => ready && send.mutate(to)}
+      foot={
+        <>
+          <Button variant="plain" onClick={onClose}>
+            {send.isSuccess ? 'Done' : 'Cancel'}
+          </Button>
+          <Button type="submit" disabled={!ready}>
+            {send.isPending ? 'Sending…' : send.isSuccess ? 'Send again' : 'Send test'}
+          </Button>
+        </>
+      }
     >
-      <div className="mt-4 space-y-4">
+      <div className="grid gap-[18px]">
         <Field label="To">
           <Input
             type="email"
@@ -152,57 +171,228 @@ function TestSendModal({
             onChange={(e) => setTo(e.target.value)}
           />
         </Field>
-        <Field label="From domain">
-          {domains.length ? (
+        {domains.length ? (
+          <Field label="From domain">
             <Dropdown
               full
               value={domainId}
-              onChange={setDomainId}
+              onChange={setPicked}
               options={domains.map((d) => ({ value: d.id, label: d.name }))}
             />
-          ) : (
-            <p className="rounded-[10px] bg-warn-soft px-3.5 py-2.5 text-xs leading-relaxed text-warn">
-              No active domain - verify &amp; activate one on the Domains page first.
-            </p>
-          )}
-        </Field>
-        <p className="text-xs leading-relaxed text-ink-soft">
-          Arrives with a <b>[Test]</b> subject prefix. Test sends skip the email log and webhooks;
-          sends to your account's verified destination addresses don't count against the daily
-          quota.
+          </Field>
+        ) : (
+          <Note tone="warn">
+            No domain can send yet. Finish setting one up on the Domains page first.
+          </Note>
+        )}
+        <p className="text-mute">
+          The subject starts with [Test]. Tests aren’t in the email log and don’t call webhooks.
         </p>
         <ErrorNote error={send.error} />
-        {send.isSuccess && (
-          <p className="rounded-[10px] bg-ok-soft px-3.5 py-2.5 text-xs font-semibold text-ok">
-            Sent - check {to}.
+        {send.isSuccess && <Note tone="good">Sent. Check {send.variables}.</Note>}
+      </div>
+    </Dialog>
+  );
+}
+
+/* ── the editor ──────────────────────────────────────────────────────── */
+
+function TemplateEditor({
+  template,
+  onClose,
+  onSaved,
+}: {
+  /** Null for a new one. */
+  template: TemplateRow | null;
+  onClose: () => void;
+  onSaved: () => void;
+}): ReactElement {
+  const domains = useActiveDomains();
+  const [initial] = useState({
+    slug: template?.slug ?? '',
+    name: template?.name ?? '',
+    subject: template?.subject ?? '',
+    html: template?.html ?? '',
+    text: template?.text ?? '',
+    domain_id: template?.domain_id ?? '',
+  });
+  const [form, setForm] = useState(initial);
+  const [tab, setTab] = useState<'html' | 'text'>('html');
+  const [discarding, setDiscarding] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const set =
+    (key: keyof typeof form) =>
+    (value: string): void =>
+      setForm((f) => ({ ...f, [key]: value }));
+
+  const requestClose = (): void => {
+    if (JSON.stringify(form) === JSON.stringify(initial)) onClose();
+    else setDiscarding(true);
+  };
+  const save = useMutation({
+    mutationFn: () => {
+      const body = {
+        ...form,
+        html: form.html.trimEnd() || null,
+        text: form.text.trimEnd() || null,
+        domain_id: form.domain_id || null,
+      };
+      return template
+        ? api.put(`/api/templates/${template.id}`, body)
+        : api.post('/api/templates', body);
+    },
+    onSuccess: onSaved,
+  });
+  const ready = !save.isPending && Boolean(form.slug && form.name && form.subject);
+  const html = useMemo(() => fillVars(form.html), [form.html]);
+  const subject = fillVars(form.subject);
+  const box = 'min-h-0 flex-1 overflow-hidden rounded-[18px] border border-line';
+
+  return (
+    <Dialog
+      size="full"
+      title={template ? `Edit ${template.name}` : 'New template'}
+      sub={
+        template
+          ? `Version ${template.version} now. Saving makes version ${template.version + 1}.`
+          : 'Saves as version 1.'
+      }
+      onClose={requestClose}
+      foot={
+        <>
+          <Button
+            variant="plain"
+            className="mr-auto"
+            onClick={() => setTesting(true)}
+            disabled={!form.subject || (!form.html.trim() && !form.text.trim())}
+          >
+            Send a test
+          </Button>
+          <Button variant="plain" onClick={requestClose}>
+            Cancel
+          </Button>
+          <Button onClick={() => save.mutate()} disabled={!ready}>
+            {save.isPending ? 'Saving…' : template ? 'Save' : 'Create template'}
+          </Button>
+        </>
+      }
+    >
+      <div className="grid gap-5 min-[1100px]:h-full min-[1100px]:grid-cols-[280px_1fr_1fr]">
+        <div className="grid min-h-0 content-start gap-[18px] min-[1100px]:overflow-y-auto min-[1100px]:p-0.5">
+          <ErrorNote error={save.error} />
+          <Field label="Name">
+            <Input
+              placeholder="Order shipped"
+              value={form.name}
+              onChange={(e) => set('name')(e.target.value)}
+            />
+          </Field>
+          <Field label="Short name for your app" hint="Your app sends it as template_id.">
+            <Input
+              placeholder="order-shipped"
+              className="k-mono"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={form.slug}
+              onChange={(e) => set('slug')(e.target.value)}
+            />
+          </Field>
+          <Field label="Subject">
+            <Input
+              placeholder="Your order {{order}} is on its way"
+              value={form.subject}
+              onChange={(e) => set('subject')(e.target.value)}
+            />
+          </Field>
+          <Field label="Works on">
+            <Dropdown
+              full
+              value={form.domain_id}
+              onChange={set('domain_id')}
+              options={[
+                { value: '', label: 'All domains' },
+                ...domains.map((d) => ({ value: d.id, label: d.name })),
+              ]}
+            />
+          </Field>
+          <p className="text-sm text-mute">
+            Write blanks like <Mono>{'{{name}}'}</Mono>. Your app fills them in when it sends, and
+            Postey refuses the email if one is missing. To put in HTML as it is, use{' '}
+            <Mono>{'{{{html}}}'}</Mono>.
           </p>
-        )}
-        <div className="flex justify-end gap-2 pt-1">
-          <Button variant="ghost" onClick={onClose}>
-            {send.isSuccess ? 'Done' : 'Cancel'}
-          </Button>
-          <Button onClick={() => send.mutate()} disabled={send.isPending || !to || !domains.length}>
-            {send.isPending ? 'Sending…' : send.isSuccess ? 'Send again' : 'Send test email'}
-          </Button>
+        </div>
+        <div className="flex min-h-0 min-w-0 flex-col gap-2.5 max-[1099px]:h-[420px]">
+          <div className="flex min-h-10 items-center justify-between">
+            <h2>Body</h2>
+            <Seg
+              label="Body format"
+              size="sm"
+              options={[
+                { value: 'html', label: 'HTML' },
+                { value: 'text', label: 'Text' },
+              ]}
+              value={tab}
+              onChange={setTab}
+            />
+          </div>
+          <div className={`${box} focus-within:border-ink`}>
+            <Suspense fallback={<Skeleton className="m-4 h-24" />}>
+              <CodeEditor
+                key={tab}
+                lang={tab}
+                value={form[tab]}
+                onChange={set(tab)}
+                placeholder={tab === 'html' ? '<h1>Hi {{name}}</h1>' : 'Hi {{name}}'}
+              />
+            </Suspense>
+          </div>
+        </div>
+        <div className="flex min-h-0 min-w-0 flex-col gap-2.5 max-[1099px]:h-[460px]">
+          <div className="flex min-h-10 items-center justify-between">
+            <h2>Preview</h2>
+            <span className="text-mute">With sample words</span>
+          </div>
+          <div className={`${box} flex flex-col`}>
+            <div className="truncate border-b border-line px-4 py-3 font-semibold">
+              {subject || <span className="font-normal text-mute">(no subject)</span>}
+            </div>
+            {/* What gets sent: the text part shows when there's no HTML, or
+                when that's the part being written. */}
+            {form.html && tab === 'html' ? (
+              <PreviewFrame html={html} />
+            ) : (
+              <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap px-4 py-3 font-sans">
+                {fillVars(form.text) || <span className="text-mute">Nothing written yet.</span>}
+              </pre>
+            )}
+          </div>
         </div>
       </div>
-    </Modal>
+
+      {testing && (
+        <TestDialog
+          subject={subject}
+          html={form.html.trim() ? html : null}
+          text={form.text.trim() ? fillVars(form.text) : null}
+          domains={domains}
+          defaultDomainId={form.domain_id}
+          onClose={() => setTesting(false)}
+        />
+      )}
+      {discarding && (
+        <Confirm
+          title="Discard your changes?"
+          sub="They haven’t been saved."
+          confirmLabel="Discard changes"
+          onConfirm={onClose}
+          onCancel={() => setDiscarding(false)}
+        />
+      )}
+    </Dialog>
   );
 }
 
-function railField(label: string, control: ReactElement): ReactElement {
-  return (
-    <label className="block">
-      <span className="mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-soft">
-        {label}
-      </span>
-      {control}
-    </label>
-  );
-}
-
-const railInput =
-  'w-full rounded-[10px] border border-line bg-card px-3 py-2 text-[13px] text-ink outline-none transition placeholder:text-ink-soft/45 focus:border-accent focus:ring-2 focus:ring-accent/15';
+/* ── the page ────────────────────────────────────────────────────────── */
 
 function TemplatesPage(): ReactElement {
   const qc = useQueryClient();
@@ -210,334 +400,103 @@ function TemplatesPage(): ReactElement {
     queryKey: ['templates'],
     queryFn: () => api.get<TemplateRow[]>('/api/templates'),
   });
-  const domains = useQuery({
-    queryKey: ['domains'],
-    queryFn: () => api.get<{ id: string; name: string; status: string }[]>('/api/domains'),
-  });
-  const scopable = domains.data?.filter((d) => d.status === 'active') ?? [];
-
   const [editing, setEditing] = useState<TemplateRow | 'new' | null>(null);
-  const [form, setForm] = useState(empty);
-  // What the editor opened with, to tell whether closing loses work.
-  const [initial, setInitial] = useState(empty);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const dirty = JSON.stringify(form) !== JSON.stringify(initial);
-  const requestClose = (): void => {
-    if (dirty) setConfirmDiscard(true);
-    else setEditing(null);
-  };
-  const [bodyTab, setBodyTab] = useState<'html' | 'text'>('html');
   const [deleting, setDeleting] = useState<TemplateRow | null>(null);
-  const [testing, setTesting] = useState(false);
-
-  const openNew = (): void => {
-    setForm(empty);
-    setInitial(empty);
-    setBodyTab('html');
-    setEditing('new');
-    save.reset();
-  };
-  const openEdit = (t: TemplateRow): void => {
-    const loaded = {
-      slug: t.slug,
-      name: t.name,
-      subject: t.subject,
-      html: t.html ?? '',
-      text: t.text ?? '',
-      domain_id: t.domain_id ?? '',
-    };
-    setForm(loaded);
-    setInitial(loaded);
-    setBodyTab('html');
-    setEditing(t);
-    save.reset();
-  };
-
-  const save = useMutation({
-    mutationFn: () => {
-      // trimEnd drops the editor's cosmetic blank-line padding before saving
-      const body = {
-        ...form,
-        html: form.html.trimEnd() || null,
-        text: form.text.trimEnd() || null,
-        domain_id: form.domain_id || null,
-      };
-      return editing === 'new'
-        ? api.post('/api/templates', body)
-        : api.put(`/api/templates/${(editing as TemplateRow).id}`, body);
-    },
-    onSuccess: () => {
-      setEditing(null);
-      setForm(empty);
-      void qc.invalidateQueries({ queryKey: ['templates'] });
-    },
-  });
+  const refresh = (): void => void qc.invalidateQueries({ queryKey: ['templates'] });
   const remove = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/templates/${id}`),
-    onSuccess: () => {
+    mutationFn: (t: TemplateRow) => api.delete(`/api/templates/${t.id}`),
+    onSuccess: (_, t) => {
       setDeleting(null);
-      void qc.invalidateQueries({ queryKey: ['templates'] });
+      toast(`${t.name} deleted`);
+      refresh();
     },
   });
-
-  // Escape asks to close the editor. Dialogs on top of it, and CodeMirror
-  // dismissing its own autocomplete, take the key first (see useEscapeLayer).
-  useEscapeLayer(Boolean(editing), requestClose);
-
-  const previewHtml = useMemo(() => fillVars(form.html), [form.html]);
-  const previewSubject = useMemo(() => fillVars(form.subject), [form.subject]);
+  const add = (
+    <Button onClick={() => setEditing('new')}>
+      <Plus />
+      New template
+    </Button>
+  );
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <PageHeader
+    <Page>
+      <PageHead
         title="Templates"
-        sub="Versioned templates with {{variables}}, validated at send time. Send by slug instead of shipping HTML."
-        action={<Button onClick={openNew}>New template</Button>}
+        sub="Emails your apps send by name, with blanks they fill in."
+        action={add}
       />
-
-      {templates.data?.length ? (
-        <Table head={['Template', 'Subject', 'Scope', 'Version', 'Updated', '']}>
+      {templates.isLoading ? (
+        <TableSkeleton />
+      ) : !templates.data ? (
+        <Empty error={templates.error} onRetry={() => void templates.refetch()} />
+      ) : templates.data.length ? (
+        <Table head={['Template', 'Subject', 'Works on', 'Version', 'Changed', '']}>
           {templates.data.map((t) => (
             <tr key={t.id}>
-              <td className="px-4 py-3">
-                <p className="font-medium">{t.name}</p>
-                <p className="font-mono text-xs text-ink-soft">{t.slug}</p>
+              <td>
+                {t.name}
+                <Mono className="block font-normal text-mute">{t.slug}</Mono>
               </td>
-              <td className="max-w-[220px] truncate px-4 py-3 text-ink-soft">{t.subject}</td>
-              <td className="px-4 py-3 text-xs text-ink-soft">{t.domain_name ?? 'shared'}</td>
-              <td className="px-4 py-3 font-mono text-xs">v{t.version}</td>
-              <td className="whitespace-nowrap px-4 py-3 text-[13px] text-ink-soft">
-                <span title={fmtTime(t.updated_at)}>{fmtWhen(t.updated_at)}</span>
+              <td>
+                <span className="block max-w-[260px] truncate">{t.subject}</span>
               </td>
-              <td className="px-4 py-3 text-right">
-                <div className="flex justify-end gap-2">
-                  <Button variant="ghost" size="sm" onClick={() => openEdit(t)}>
+              <td>{t.domain_name ?? 'All domains'}</td>
+              <td>v{t.version}</td>
+              <td title={fmtTime(t.updated_at)}>{fmtWhen(t.updated_at)}</td>
+              <td className="!text-right">
+                <span className="inline-flex gap-2">
+                  <Button variant="plain" size="sm" onClick={() => setEditing(t)}>
                     Edit
                   </Button>
-                  <Button variant="danger" size="sm" onClick={() => setDeleting(t)}>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() => {
+                      remove.reset();
+                      setDeleting(t);
+                    }}
+                  >
                     Delete
                   </Button>
-                </div>
+                </span>
               </td>
             </tr>
           ))}
         </Table>
       ) : (
-        <>
-          {templates.error || templates.isLoading ? (
-            <Empty error={templates.error} onRetry={() => void templates.refetch()}>
-              Loading…
-            </Empty>
-          ) : (
-            <EmptyState
-              icon={<Sticker name="templates" className="h-8 w-8" />}
-              title="No templates yet"
-              action={<Button onClick={openNew}>New template</Button>}
-              className="py-14"
-            >
-              A template keeps an email&apos;s subject and body here, with {'{{variables}}'} you
-              fill in at send time. Your app then sends by its slug instead of shipping HTML.
-            </EmptyState>
-          )}
-        </>
+        <Empty icon={<LayoutTemplate />} title="No templates yet" action={add}>
+          A template keeps a subject and body here. Your app sends it by name and fills in the
+          blanks.
+        </Empty>
       )}
 
       {editing && (
-        <div className="fixed inset-0 z-50 bg-[#1c1916]/30 backdrop-blur-[1px]">
-          <div className="absolute inset-1.5 flex flex-col overflow-hidden rounded-[14px] border border-line-soft bg-card shadow-[0_32px_80px_-20px_rgba(30,25,18,0.5)] md:inset-3.5">
-            {/* header */}
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line-soft px-5 py-3">
-              <span className="text-sm font-semibold">
-                {editing === 'new' ? 'New template' : `Edit ${(editing as TemplateRow).slug}`}
-              </span>
-              <span className="font-mono text-[10.5px] text-ink-soft">
-                {editing === 'new'
-                  ? 'saves as v1'
-                  : `v${(editing as TemplateRow).version} → v${(editing as TemplateRow).version + 1} on save`}
-              </span>
-              <div className="ml-auto flex items-center gap-2">
-                <ErrorNote error={save.error} />
-                <Button
-                  variant="ghost"
-                  onClick={() => setTesting(true)}
-                  disabled={!form.subject || (!form.html.trim() && !form.text.trim())}
-                >
-                  Send test
-                </Button>
-                <Button variant="ghost" onClick={requestClose}>
-                  Cancel
-                </Button>
-                <Button
-                  onClick={() => save.mutate()}
-                  disabled={save.isPending || !form.slug || !form.name || !form.subject}
-                >
-                  {save.isPending
-                    ? 'Saving…'
-                    : editing === 'new'
-                      ? 'Create template'
-                      : 'Save changes'}
-                </Button>
-                <button
-                  type="button"
-                  aria-label="Close"
-                  onClick={requestClose}
-                  className="rounded-lg p-1.5 text-ink-soft transition hover:bg-paper hover:text-ink"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            {/* body: rail | editor | preview */}
-            <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-[280px_1fr_1fr] lg:overflow-visible">
-              <div className="space-y-4 overflow-y-auto border-b border-line-soft bg-paper px-4 py-4 lg:border-b-0 lg:border-r">
-                {railField(
-                  'Slug',
-                  <input
-                    className={railInput}
-                    placeholder="welcome-email"
-                    value={form.slug}
-                    onChange={(e) => setForm((f) => ({ ...f, slug: e.target.value }))}
-                  />
-                )}
-                {railField(
-                  'Name',
-                  <input
-                    className={railInput}
-                    placeholder="Welcome email"
-                    value={form.name}
-                    onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                  />
-                )}
-                {railField(
-                  'Subject ({{variables}} allowed)',
-                  <textarea
-                    className={`${railInput} min-h-[64px] resize-y leading-relaxed`}
-                    placeholder="Welcome to {{product}}!"
-                    value={form.subject}
-                    onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
-                  />
-                )}
-                {railField(
-                  'Scope',
-                  <Dropdown
-                    full
-                    value={form.domain_id}
-                    onChange={(v) => setForm((f) => ({ ...f, domain_id: v }))}
-                    options={[
-                      { value: '', label: 'Shared (all domains)' },
-                      ...scopable.map((d) => ({ value: d.id, label: d.name })),
-                    ]}
-                  />
-                )}
-                <p className="text-[11px] leading-relaxed text-ink-soft">
-                  Variables like <span className="font-mono text-accent-deep">{'{{name}}'}</span>{' '}
-                  are declared automatically from the body and validated at send time. In HTML
-                  they're escaped; use{' '}
-                  <span className="font-mono text-accent-deep">{'{{{html}}}'}</span> to insert
-                  trusted HTML as-is.
-                </p>
-              </div>
-              <div className="flex min-w-0 flex-col border-r border-line-soft">
-                <div className="flex items-center justify-between border-b border-line-soft px-4 py-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-soft">
-                    Body
-                  </span>
-                  <Segmented
-                    options={['html', 'text'] as const}
-                    value={bodyTab}
-                    onChange={setBodyTab}
-                  />
-                </div>
-                <div className="min-h-0 flex-1 overflow-y-auto">
-                  <Suspense fallback={<EditorFallback />}>
-                    {bodyTab === 'html' ? (
-                      <CodeEditor
-                        lang="html"
-                        value={form.html}
-                        onChange={(v) => setForm((f) => ({ ...f, html: v }))}
-                        height="100%"
-                        placeholder="<h1>Hi {{name}}</h1>"
-                      />
-                    ) : (
-                      <CodeEditor
-                        lang="text"
-                        value={form.text}
-                        onChange={(v) => setForm((f) => ({ ...f, text: v }))}
-                        height="100%"
-                        placeholder="Hi {{name}}"
-                      />
-                    )}
-                  </Suspense>
-                </div>
-              </div>
-              <div className="flex min-w-0 flex-col bg-paper">
-                <div className="flex items-center justify-between border-b border-line-soft px-4 py-2.5">
-                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-soft">
-                    Preview
-                  </span>
-                  <span className="font-mono text-[10px] text-ink-soft">sample values</span>
-                </div>
-                <div className="truncate border-b border-line-soft bg-white px-4 py-2 text-xs font-semibold text-ink">
-                  {previewSubject || (
-                    <span className="font-normal text-ink-soft">(no subject)</span>
-                  )}
-                </div>
-                {form.html ? (
-                  <PreviewFrame html={previewHtml} />
-                ) : (
-                  <pre className="min-h-0 flex-1 overflow-auto bg-white px-4 py-3 font-mono text-xs leading-relaxed text-ink">
-                    {fillVars(form.text) || '(empty)'}
-                  </pre>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {testing && (
-        <TestSendModal
-          subject={previewSubject}
-          html={form.html.trim() ? previewHtml : null}
-          text={form.text.trim() ? fillVars(form.text) : null}
-          domains={(domains.data ?? [])
-            .filter((d) => d.status === 'active')
-            .map((d) => ({ id: d.id, name: d.name }))}
-          defaultDomainId={form.domain_id}
-          onClose={() => setTesting(false)}
-        />
-      )}
-
-      {confirmDiscard && (
-        <ConfirmDialog
-          title="Discard your changes?"
-          sub="They haven't been saved."
-          confirmLabel="Discard changes"
-          onConfirm={() => {
-            setConfirmDiscard(false);
+        <TemplateEditor
+          template={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
             setEditing(null);
+            toast('Template saved');
+            refresh();
           }}
-          onCancel={() => setConfirmDiscard(false)}
         />
       )}
-
       {deleting && (
-        <ConfirmDialog
-          title={`Delete ${deleting.slug}?`}
-          sub="This cannot be undone."
+        <Confirm
+          title={`Delete ${deleting.name}?`}
+          sub="This can’t be undone."
           confirmLabel="Delete template"
           busy={remove.isPending}
-          onConfirm={() => remove.mutate(deleting.id)}
+          onConfirm={() => remove.mutate(deleting)}
           onCancel={() => setDeleting(null)}
         >
-          <p className="text-[12.5px] leading-relaxed text-ink-soft">
-            API requests that send with <code className="font-mono">template_id</code>{' '}
-            <code className="font-mono">{deleting.slug}</code> start failing immediately. Emails
-            already sent from it keep their stored bodies in the log.
+          <p>
+            Apps that send <Mono>{deleting.slug}</Mono> get an error from now on. Emails already
+            sent stay in the log.
           </p>
           <ErrorNote error={remove.error} />
-        </ConfirmDialog>
+        </Confirm>
       )}
-    </div>
+    </Page>
   );
 }

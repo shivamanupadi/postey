@@ -6,6 +6,35 @@ ships separately and is not listed here.
 
 ## Unreleased
 
+### Added
+
+- Folders: Inbox, Starred, Snoozed, Sent, Drafts, Scheduled, All mail, Spam and Trash. Trash and Spam empty themselves after 30 days.
+- Archive, star, snooze, delete, report spam and mark as unread, for one email or many at once, each with Undo.
+- A new composer: formatting, attachments, Cc and Bcc, reply all, forward, signatures, templates, and drafts that save as you type.
+- Undo send (off, 5, 10, 20 or 30 seconds) and schedule send.
+- Search through the full text of every email, with `from:`, `to:`, `subject:`, `has:attachment`, `is:unread`, `in:`, `after:` and `before:`.
+- Contacts: people you email are added by themselves and fill in as you type. Import from Gmail, Outlook or Apple Contacts (.csv or .vcf).
+- Filters, blocked senders, and auto-reply with dates.
+- Keyboard shortcuts. Press `?` to see them.
+- Preview pictures, PDFs and text files without downloading them.
+- A Mailboxes page listing every address and who can open it.
+- Light and dark mode, and a layout for phones.
+- Choose between the list and the email side by side, or a full-width list.
+
+### Changed
+
+- The dashboard has a new design.
+- Your existing mail is sorted into the new folders when you update.
+- The menu has three parts: your mail, App email (email log, templates, suppressions, API keys, webhooks, MCP) and Admin (domains, mailboxes, members).
+- Webhook endpoints must use https. `http://localhost` still works for development.
+- Email that goes to Trash or Spam on arrival no longer calls your webhooks.
+
+### Fixed
+
+- A new instance can only be claimed with its setup code. Before, an instance deployed without one could be claimed by whoever opened it first.
+- When a sending limit is reached partway through an email with Bcc, the copies that weren't sent now say so.
+- A crafted sign-in link could send you to another site after you signed in.
+
 ## 0.0.67 - 2026-12-04
 
 ### Fixed

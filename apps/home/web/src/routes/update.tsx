@@ -2,20 +2,24 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { usePageTitle } from '../site/chrome';
 import { usePhaseEvents } from '../site/track';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { ArrowRight, Check, Loader2 } from 'lucide-react';
+import { ArrowRight, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   BackButton,
   Card,
-  CardTitle,
+  Centered,
   ConnectSection,
   CopyField,
-  currentStepLabel,
+  currentStep,
   ErrorBox,
+  Hero,
+  PhaseTitle,
   PrimaryButton,
   PROVISION_PLAN,
   readSse,
+  seconds,
   runIsFresh,
   SplitShell,
+  TwoLists,
   useConnect,
   useRunPoller,
   WizardRail,
@@ -40,60 +44,8 @@ const PHASE_INDEX: Record<Phase, number> = {
   connect: 0,
   review: 1,
   updating: 2,
-  done: 2,
+  done: 3,
 };
-
-function VersionArrow({ from, to }: { from: string | null; to: string | null }): ReactElement {
-  return (
-    <span className="inline-flex items-center gap-2 font-mono text-[12px]">
-      <span className="rounded-md bg-paper-deep px-2 py-0.5 text-ink-soft">v{from ?? '?'}</span>
-      <span className="text-accent">→</span>
-      <span className="rounded-md bg-accent-soft px-2 py-0.5 font-semibold text-accent-deep">
-        v{to ?? '?'}
-      </span>
-    </span>
-  );
-}
-
-/* ── flight check ───────────────────────────────────────────────── */
-
-function FlightCheck(): ReactElement {
-  const li = 'flex gap-2 py-[3px] leading-snug';
-  return (
-    <div className="mt-4 grid gap-3 sm:grid-cols-2">
-      <div className="rounded-2xl bg-accent-soft px-4 py-3.5 text-[12px] text-[#5c2531]">
-        <p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.08em] text-accent-deep">
-          This update
-        </p>
-        <p className={li}>
-          <span className="font-bold text-accent-deep">→</span>Redeploys the send, inbound, and
-          dashboard workers
-        </p>
-        <p className={li}>
-          <span className="font-bold text-accent-deep">→</span>Applies any pending database
-          migrations
-        </p>
-        <p className={li}>
-          <span className="font-bold text-accent-deep">→</span>Refreshes dashboard assets
-        </p>
-      </div>
-      <div className="rounded-2xl bg-emerald-50 px-4 py-3.5 text-[12px] text-[#1d4231]">
-        <p className="mb-2 text-[10px] font-extrabold uppercase tracking-[0.08em] text-emerald-700">
-          Untouched
-        </p>
-        <p className={li}>
-          <span className="font-extrabold text-emerald-700">✓</span>Emails, logs, and suppressions
-        </p>
-        <p className={li}>
-          <span className="font-extrabold text-emerald-700">✓</span>API keys and templates
-        </p>
-        <p className={li}>
-          <span className="font-extrabold text-emerald-700">✓</span>Domains and DNS
-        </p>
-      </div>
-    </div>
-  );
-}
 
 /* ── wizard ─────────────────────────────────────────────────────── */
 
@@ -104,7 +56,11 @@ function UpdateWizard(): ReactElement {
   const connect = useConnect('update', sessionId);
 
   const [phase, setPhase] = useState<Phase>('loading');
-  usePhaseEvents(phase, { review: 'update_started', updating: 'update_launched', done: 'update_succeeded' });
+  usePhaseEvents(phase, {
+    review: 'update_started',
+    updating: 'update_launched',
+    done: 'update_succeeded',
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [state, setState] = useState<ResumeState | null>(null);
@@ -122,7 +78,9 @@ function UpdateWizard(): ReactElement {
     if (s.running === 'deploy' || (s.status === 'deploying' && runIsFresh(s))) return;
     stop();
     if (s.status === 'deploying') {
-      setError('The update stopped before finishing. Run it again - every step is safe to repeat.');
+      setError(
+        'The update stopped before it finished. Run it again; every step is safe to repeat.'
+      );
     } else if (s.error) {
       setError(s.error);
     } else if (s.apiUrl) {
@@ -144,8 +102,12 @@ function UpdateWizard(): ReactElement {
   }, [connect.oauthError]);
 
   // Once the account is verified, land on review with the owning account picked.
+  // Only once per verified account, so Back can return to the connect step.
+  const advanced = useRef(false);
   useEffect(() => {
-    if (phase !== 'connect' || connect.tokenStatus !== 'ok') return;
+    if (connect.tokenStatus !== 'ok') advanced.current = false;
+    if (phase !== 'connect' || connect.tokenStatus !== 'ok' || advanced.current) return;
+    advanced.current = true;
     const owning = connect.installs.find((i) => i.instance_name === state?.instanceName);
     if (owning) connect.setAccountId(owning.account_id);
     setPhase('review');
@@ -176,7 +138,7 @@ function UpdateWizard(): ReactElement {
         }
         setPhase('connect');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'failed to load session');
+        setError(err instanceof Error ? err.message : 'Could not load this install.');
         setPhase('no-session');
       }
     })();
@@ -221,7 +183,7 @@ function UpdateWizard(): ReactElement {
       }
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(body?.error ?? `update failed (${res.status})`);
+        throw new Error(body?.error ?? `The update could not start (${res.status}).`);
       }
       const terminal = await readSse(res, (payload) => {
         if (payload.type === 'step') setSteps((prev) => [...prev, payload as unknown as StepEvent]);
@@ -233,7 +195,7 @@ function UpdateWizard(): ReactElement {
       // Stream ended without done/error: the run may still be going.
       if (!terminal) poller.start();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'update failed');
+      setError(err instanceof Error ? err.message : 'The update failed.');
     } finally {
       setBusy(false);
     }
@@ -253,33 +215,24 @@ function UpdateWizard(): ReactElement {
       : changelog.slice(0, 1)
     : [];
 
-  const currentStep = currentStepLabel(steps);
+  const now = currentStep(steps, PROVISION_PLAN);
+  const name = state?.instanceName ?? '';
+  const version = latest ? `v${latest}` : 'the latest version';
+  const dashboardUrl = result
+    ? result.claimCode
+      ? `${result.apiUrl}/login#claim=${result.claimCode}`
+      : result.apiUrl
+    : '';
 
-  const started = phase === 'updating' || phase === 'done';
   const rail = (
     <WizardRail
-      name={state?.instanceName ?? ''}
+      name={name}
       sub={domain}
       meta={
-        upToDate && !started ? (
-          <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-ink">
-            v{state?.deployedVersion}
-            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-              latest
-            </span>
-          </span>
-        ) : (
-          <>
-            <VersionArrow from={state?.deployedVersion ?? null} to={latest} />
-            {!started && (
-              <p className="mt-1.5 text-[10px] leading-relaxed text-ink-soft">
-                current version as recorded at your last update
-              </p>
-            )}
-          </>
-        )
+        upToDate && phase !== 'updating' && phase !== 'done'
+          ? `v${state?.deployedVersion}, the newest`
+          : `${state?.deployedVersion ? `v${state.deployedVersion}` : 'Unknown version'} to ${version}`
       }
-      planLabel="Update plan"
       plan={PROVISION_PLAN}
       steps={steps}
       running={phase === 'updating'}
@@ -291,13 +244,17 @@ function UpdateWizard(): ReactElement {
   return (
     <WizardShell
       title="Update Postey"
-      subtitle="In place, idempotent - your data and keys are untouched"
-      link={{ href: '/changelog', label: latest ? `What's new in v${latest}` : 'Release notes' }}
-      progress={{ current: PHASE_INDEX[phase], total: 3 }}
+      subtitle="Your email, keys and settings stay as they are"
+      link={{ href: '/changelog', label: latest ? `What’s new in v${latest}` : 'Release notes' }}
+      progress={
+        phase === 'loading' || phase === 'no-session'
+          ? undefined
+          : { current: PHASE_INDEX[phase], total: 4 }
+      }
     >
       {phase === 'loading' && (
         <Card>
-          <p className="text-[13px] text-ink-soft">Loading session…</p>
+          <p className="text-mute">Loading…</p>
         </Card>
       )}
 
@@ -307,166 +264,180 @@ function UpdateWizard(): ReactElement {
             <BackButton onClick={() => void navigate({ to: '/' })} label="Back to postey.app" />
           }
         >
-          <CardTitle title="No instance session" />
+          <PhaseTitle title="Open this page from your setup link" />
           {error && <ErrorBox>{error}</ErrorBox>}
-          <p className="text-[13px] leading-relaxed text-ink-soft">
-            Open this page from your instance link - the same id as your deploy URL:{' '}
-            <code className="font-mono text-[12px]">/update?instance=&lt;id&gt;</code>. It was shown
-            (and offered for copy) at the end of your deploy.
+          <p className="text-mute">
+            You got the link when Postey was set up. It ends in{' '}
+            <code className="font-mono text-[14px] text-ink">/update?instance=&lt;id&gt;</code>,
+            with the same id as your deploy link.
           </p>
         </Card>
       )}
 
       {phase === 'connect' && (
-        <SplitShell rail={rail}>
-          <div className="my-auto">
-            <h2 className="text-[17px] font-semibold tracking-tight text-ink">
-              Connect the account that owns this instance
-            </h2>
-            <p className="mb-5 mt-1 text-[13px] leading-relaxed text-ink-soft">
-              A one-time grant so Postey can redeploy the workers in your account.
-            </p>
-            {error && <ErrorBox>{error}</ErrorBox>}
-            <ConnectSection connect={connect} />
-          </div>
+        <SplitShell
+          rail={rail}
+          footer={
+            <PrimaryButton
+              onClick={() => {
+                setError('');
+                setPhase('review');
+              }}
+              disabled={connect.tokenStatus !== 'ok'}
+            >
+              Continue
+              <ArrowRight />
+            </PrimaryButton>
+          }
+        >
+          <PhaseTitle
+            title="Connect the account that has this Postey"
+            sub="Access is used for this update only and never stored."
+          />
+          {error && <ErrorBox>{error}</ErrorBox>}
+          <ConnectSection connect={connect} />
         </SplitShell>
       )}
 
       {phase === 'review' && (
-        <SplitShell rail={rail}>
-          <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-emerald-100">
-              <Check className="h-4 w-4 text-emerald-700" strokeWidth={2.4} />
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-[12.5px] font-semibold text-ink">
-                {connect.cfEmail ? `Signed in as ${connect.cfEmail}` : 'Access verified'}
-              </p>
-              <p className="text-[10.5px] text-ink-soft">
-                {connect.accounts.find((a) => a.id === connect.accountId)?.name ??
-                  'Account verified'}
-                {connect.installs.some((i) => i.instance_name === state?.instanceName)
-                  ? ` · owns ${state?.instanceName}`
-                  : ''}
-              </p>
-            </div>
-          </div>
-
-          <h2 className="mt-5 text-[16.5px] font-semibold tracking-tight text-ink">
-            {upToDate ? 'Already up to date' : 'Ready to update'}
-          </h2>
-          {error && (
-            <div className="mt-3">
-              <ErrorBox>{error}</ErrorBox>
-            </div>
-          )}
-          {upToDate ? (
-            <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">
-              <span className="font-mono text-ink">{state?.instanceName}</span> is already on{' '}
-              <span className="font-mono text-ink">v{latest}</span>, the latest release. You can
-              still re-apply it - useful if a previous update was interrupted or something looks
-              off.
-            </p>
-          ) : null}
-          <FlightCheck />
+        <SplitShell
+          rail={rail}
+          footer={
+            <>
+              <BackButton onClick={() => setPhase('connect')} />
+              <PrimaryButton
+                onClick={() => void runUpdate()}
+                busy={busy}
+                disabled={!connect.accountId}
+              >
+                {upToDate ? `Install v${latest ?? ''} again` : `Update to ${version}`}
+                <ArrowRight />
+              </PrimaryButton>
+            </>
+          }
+        >
+          <PhaseTitle
+            title={
+              upToDate ? 'You already have the newest version' : `Ready to update to ${version}`
+            }
+            sub={
+              upToDate
+                ? 'You can install it again, if the last update was interrupted or something looks wrong.'
+                : `In your Cloudflare account ${
+                    connect.accounts.find((a) => a.id === connect.accountId)?.name ?? ''
+                  }`.trim()
+            }
+          />
+          {error && <ErrorBox>{error}</ErrorBox>}
+          <TwoLists
+            lists={[
+              {
+                icon: RefreshCw,
+                title: 'What changes',
+                items: ['The three Workers', 'The dashboard', 'The database gets new fields'],
+              },
+              {
+                icon: ShieldCheck,
+                title: 'What stays',
+                items: [
+                  'Emails, logs and suppressions',
+                  'API keys and templates',
+                  'Domains and DNS',
+                ],
+              },
+            ]}
+          />
           {!upToDate && pending.length > 0 && (
-            <div className="mt-4 rounded-2xl border border-line-soft bg-paper px-4 py-4">
-              <p className="mb-3 text-[10px] font-extrabold uppercase tracking-[0.08em] text-ink-soft">
-                What this update brings
-              </p>
-              <div className="max-h-[260px] space-y-5 overflow-y-auto pr-1">
+            <div className="mt-3 rounded-[22px] bg-well p-5">
+              <h3 className="text-[17px] !tracking-tight">What’s new</h3>
+              <div
+                className="mt-4 grid max-h-[300px] gap-7 overflow-y-auto pr-2"
+                tabIndex={0}
+                role="region"
+                aria-label="Release notes"
+              >
                 {pending.map((entry) => (
                   <ReleaseNotes key={entry.version} entry={entry} />
                 ))}
               </div>
               {pending.length > 1 && (
-                <p className="mt-3 text-[11px] text-ink-soft">
-                  {pending.length} releases since v{state?.deployedVersion}.{' '}
-                  <a href="/changelog" className="underline underline-offset-2 hover:text-ink">
+                <p className="mt-4 text-[14px] text-mute">
+                  {pending.length} versions since v{state?.deployedVersion}.{' '}
+                  <a href="/changelog" className="lnk">
                     Full changelog
                   </a>
                 </p>
               )}
             </div>
           )}
-          <p className="mt-3 text-[11.5px] leading-relaxed text-ink-soft">
-            Database changes in an update only add to the schema, so if an update stops part-way the
-            running version keeps working. Run it again to finish; every step is safe to repeat.
+          <p className="mt-5 text-[15px] text-mute">
+            If an update stops part-way, the version you have keeps working. Run it again to finish.
           </p>
-          <div className="mt-auto flex items-center justify-end gap-3 pt-6">
-            <BackButton onClick={() => setPhase('connect')} />
-            <PrimaryButton
-              onClick={() => void runUpdate()}
-              busy={busy}
-              disabled={!connect.accountId}
-            >
-              {upToDate ? `Re-apply v${latest ?? ''}` : `Update to v${latest ?? 'latest'}`}
-              <ArrowRight className="h-4 w-4" />
-            </PrimaryButton>
-          </div>
         </SplitShell>
       )}
 
-      {phase === 'updating' && (
-        <SplitShell rail={rail}>
-          <div className="my-auto">
-            {error ? (
-              <>
-                <ErrorBox>{error}</ErrorBox>
-                <PrimaryButton onClick={() => void runUpdate()} busy={busy}>
-                  Retry - resumes where it failed
-                </PrimaryButton>
-              </>
+      {phase === 'updating' && error && (
+        <SplitShell
+          rail={rail}
+          footer={
+            connect.tokenStatus === 'ok' ? (
+              <PrimaryButton onClick={() => void runUpdate()} busy={busy}>
+                Try again
+              </PrimaryButton>
             ) : (
-              <>
-                <Loader2 className="h-9 w-9 animate-spin text-accent" />
-                <h2 className="mt-4 text-[17px] font-semibold tracking-tight text-ink">
-                  {currentStep}…
-                </h2>
-                <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-                  {elapsed}s elapsed · if this stops part-way, the running version keeps working.
-                </p>
-                <p className="mt-4 text-[11.5px] text-ink-soft">
-                  Keep this tab open until it finishes.
-                </p>
-              </>
-            )}
-          </div>
+              <PrimaryButton onClick={() => setPhase('connect')}>
+                Connect and try again
+              </PrimaryButton>
+            )
+          }
+        >
+          <PhaseTitle
+            title="The update stopped"
+            sub="Everything already done is kept, so trying again carries on from here."
+          />
+          <ErrorBox>{error}</ErrorBox>
+        </SplitShell>
+      )}
+
+      {phase === 'updating' && !error && (
+        <SplitShell rail={rail}>
+          <Centered icon={RefreshCw} title={`${now.label}…`} busy>
+            {now.detail && <p className="mb-2">{now.detail}</p>}
+            <p>
+              {seconds(elapsed)} so far. If this stops, the version you have keeps working. Keep
+              this tab open until it finishes.
+            </p>
+          </Centered>
         </SplitShell>
       )}
 
       {phase === 'done' && (
         <SplitShell rail={rail}>
-          <div className="my-auto">
-            <div className="flex items-center gap-3.5">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-100">
-                <Check className="h-5 w-5 text-emerald-700" strokeWidth={2.6} />
-              </span>
-              <div>
-                <h2 className="text-[17.5px] font-semibold tracking-tight text-ink">
-                  Updated to v{latest ?? 'latest'}
-                </h2>
-                <p className="mt-0.5 text-[12px] text-ink-soft">
-                  {elapsed > 0 ? `Finished in ${elapsed}s · ` : ''}data, keys, and settings
-                  untouched.
-                </p>
-              </div>
-            </div>
+          <Hero
+            title={latest ? `Updated to v${latest}` : 'Updated'}
+            body={
+              result?.claimCode
+                ? 'This link has a one-time code for creating the admin account, so open it now.'
+                : 'Your email, keys and settings are as you left them.'
+            }
+          >
             {result && (
-              <div className="mt-5">
-                <CopyField
-                  label="Dashboard"
-                  value={result.apiUrl}
-                  href={
-                    result.claimCode
-                      ? `${result.apiUrl}/login#claim=${result.claimCode}`
-                      : result.apiUrl
-                  }
-                  hint="Serving the new version already - nothing else to do."
-                />
-              </div>
+              <a href={dashboardUrl} target="_blank" rel="noreferrer" className="btn d">
+                {result.claimCode ? 'Create my account' : 'Open Postey'}
+                <ArrowRight />
+              </a>
             )}
-          </div>
+          </Hero>
+          {result && (
+            <div className="mt-7">
+              <CopyField
+                label="Dashboard"
+                value={result.apiUrl}
+                href={dashboardUrl}
+                hint="It’s already on the new version."
+              />
+            </div>
+          )}
         </SplitShell>
       )}
     </WizardShell>

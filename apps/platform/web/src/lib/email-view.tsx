@@ -13,7 +13,7 @@
  *    message can't pin content over the dashboard. .email-body also sets
  *    contain: paint, which clips anything that still tries.
  */
-import { useMemo, useState, type ReactElement } from 'react';
+import { useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import DOMPurify from 'dompurify';
 
 /* Per-call state for the hook below. sanitize() is synchronous, so a
@@ -242,6 +242,26 @@ export function cleanSnippet(snippet: string | null): string | null {
   return snippet.slice(0, cut).trim() || snippet;
 }
 
+/** Plain text with its web and email addresses made clickable. */
+function linked(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let from = 0;
+  for (const m of text.matchAll(/\bhttps?:\/\/[^\s<>"]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi)) {
+    // Punctuation after an address ends the sentence, not the address.
+    const url = m[0].replace(/[.,;:!?'")\]]+$/, '');
+    const web = /^https?:/i.test(url);
+    out.push(
+      text.slice(from, m.index),
+      <a key={m.index} href={web ? url : `mailto:${url}`} target="_blank" rel="noopener noreferrer">
+        {url}
+      </a>
+    );
+    from = m.index + url.length;
+  }
+  out.push(text.slice(from));
+  return out;
+}
+
 /* ── component ───────────────────────────────────────────────────── */
 
 type Prepared =
@@ -293,28 +313,24 @@ export function EmailBody({
   );
 
   if (body.kind === 'empty') {
-    return <p className="text-[13px] italic text-ink-soft">(empty message)</p>;
+    return <p className="text-mute">This email has no text.</p>;
   }
 
   return (
     <div>
       {body.kind === 'html' && body.blocked > 0 && !showImages && (
-        <p className="mb-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-paper px-3 py-1.5 text-[11.5px] text-ink-soft">
-          Remote images are hidden, so the sender can't tell you opened this.
-          <button
-            type="button"
-            onClick={() => setShowImages(true)}
-            className="font-medium text-ink underline underline-offset-2"
-          >
-            Show images
+        <p className="mb-4 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-[14px] bg-well px-4 py-2.5 text-sm text-mute">
+          Pictures are hidden, so the sender can’t tell you opened this.
+          <button type="button" onClick={() => setShowImages(true)} className="k-link text-ink">
+            Show pictures
           </button>
         </p>
       )}
-      <div className="overflow-x-auto">
+      <div className={`overflow-x-auto ${body.kind === 'html' ? 'email-sheet' : ''}`}>
         {body.kind === 'html' ? (
           <div className="email-body" dangerouslySetInnerHTML={{ __html: body.main }} />
         ) : (
-          <pre className="email-body whitespace-pre-wrap font-sans">{body.main}</pre>
+          <pre className="email-body whitespace-pre-wrap font-sans">{linked(body.main)}</pre>
         )}
       </div>
 
@@ -324,19 +340,18 @@ export function EmailBody({
             type="button"
             onClick={() => setShowQuoted((s) => !s)}
             aria-expanded={showQuoted}
-            className="inline-flex items-center gap-1.5 rounded-full border border-line-soft bg-paper py-1 pl-2 pr-2.5 text-[11.5px] font-medium text-ink-soft transition hover:border-line hover:text-ink"
+            className="k-chip"
           >
-            <span className="font-mono font-bold tracking-[1px]">···</span>
             {showQuoted ? 'Hide' : 'Show'}{' '}
-            {body.quoteKind === 'forwarded' ? 'forwarded message' : 'quoted text'}
+            {body.quoteKind === 'forwarded' ? 'forwarded email' : 'earlier email'}
           </button>
           {showQuoted && (
-            <div className="mt-3 overflow-x-auto border-l-[3px] border-line pl-4 opacity-80">
+            <div className="mt-3 overflow-x-auto border-l-[3px] border-line pl-4">
               {body.kind === 'html' ? (
                 <div className="email-body" dangerouslySetInnerHTML={{ __html: body.quoted }} />
               ) : (
-                <pre className="email-body whitespace-pre-wrap font-sans text-ink-soft">
-                  {body.quoted}
+                <pre className="email-body whitespace-pre-wrap font-sans text-mute">
+                  {linked(body.quoted)}
                 </pre>
               )}
             </div>

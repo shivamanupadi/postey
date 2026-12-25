@@ -8,7 +8,7 @@ Thanks for helping. Issues and pull requests are welcome.
 - **Features:** open an issue first so we can agree on it before you write code.
   Postey stays small on purpose; read the
   [design principles](README.md#design-principles). Proposals for newsletters,
-  scheduling, webmail features or new settings will likely be declined.
+  audiences or campaigns will likely be declined.
 - **Security issues:** don't open a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Set up

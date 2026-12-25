@@ -1,11 +1,13 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { isOurs } from '@/mail/model';
+import { toast } from './ui';
 
 /**
- * Live inbox updates: one WebSocket to the dashboard worker, which parks it
- * in the instance's InboxHub Durable Object. When mail lands (or another tab
- * composes or replies) the hub sends an event and we invalidate the inbox
- * queries, so lists, badges and the open thread refresh without polling.
+ * Live updates: one WebSocket to the dashboard worker, which parks it in the
+ * instance's InboxHub Durable Object. When mail arrives, is filed in another
+ * tab, or is sent, the hub sends an event and the mail queries load again,
+ * so lists, counts and the open conversation stay current without polling.
  * Reconnects with backoff. A failed upgrade (instances that predate the
  * hub answer 501; an expired session 401) surfaces only as code 1006, the
  * same as a dropped network - so after a few attempts in a row that never
@@ -30,11 +32,22 @@ export function useInboxLive(enabled: boolean): void {
     /** Set once the first connection opened: later opens are reconnects,
      *  which must catch up on whatever arrived while disconnected. */
     let everOpened = false;
-    const refreshInbox = (): void => {
-      void qc.invalidateQueries({ queryKey: ['inbox-addresses'] });
-      void qc.invalidateQueries({ queryKey: ['inbox-messages'] });
-      void qc.invalidateQueries({ queryKey: ['inbox-conversation'] });
-      void qc.invalidateQueries({ queryKey: ['overview'] });
+    /* Events come in bursts (a newsletter to five mailboxes, 50 emails filed
+     * at once): one reload for all of them. */
+    let burst: number | undefined;
+    const changed = new Set<string>();
+    const refreshInbox = (thread?: string): void => {
+      changed.add(thread ?? '*');
+      burst ??= window.setTimeout(() => {
+        burst = undefined;
+        void qc.invalidateQueries({ queryKey: ['mail-threads'] });
+        void qc.invalidateQueries({ queryKey: ['mail-counts'] });
+        void qc.invalidateQueries({
+          queryKey: ['mail-thread'],
+          predicate: (query) => changed.has('*') || changed.has(String(query.queryKey[1])),
+        });
+        changed.clear();
+      }, 150);
     };
 
     const connect = (): void => {
@@ -53,14 +66,38 @@ export function useInboxLive(enabled: boolean): void {
         }, 45_000);
       };
       socket.onmessage = (e) => {
-        let event: { type?: string } | null = null;
+        let event: { type?: string; thread_id?: string } | null;
         try {
-          event = JSON.parse(String(e.data)) as { type?: string };
+          event = JSON.parse(String(e.data)) as { type?: string; thread_id?: string } | null;
         } catch {
           return;
         }
-        if (event?.type !== 'inbox.message') return;
-        refreshInbox();
+        const thread = event?.thread_id;
+        switch (event?.type) {
+          case 'mail.changed':
+            // What was filed here already shows.
+            if (thread && isOurs(thread)) return;
+            break;
+          case 'mail.failed':
+            toast({
+              text: 'An email wasn’t sent',
+              tone: 'bad',
+              action: {
+                label: 'See why',
+                run: () => window.dispatchEvent(new CustomEvent('postey:open', { detail: thread })),
+              },
+            });
+            break;
+          case 'mail.sent':
+            // Whoever it went to is a contact now.
+            void qc.invalidateQueries({ queryKey: ['mail-contacts'] });
+            break;
+          case 'inbox.message':
+            break;
+          default:
+            return;
+        }
+        refreshInbox(thread);
       };
       socket.onclose = (ev) => {
         socket = null;
@@ -103,6 +140,7 @@ export function useInboxLive(enabled: boolean): void {
     return () => {
       stopped = true;
       window.clearTimeout(timer);
+      window.clearTimeout(burst);
       window.clearInterval(heartbeat);
       window.removeEventListener('online', resume);
       document.removeEventListener('visibilitychange', resume);
