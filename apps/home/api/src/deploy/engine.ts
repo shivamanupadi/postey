@@ -50,6 +50,14 @@ export interface SendingDomain {
   hostname: string;
 }
 
+/** A sending domain the way the wizard stores it. */
+export interface PrimaryDomain {
+  zoneId: string;
+  zoneName: string;
+  /** Empty for the zone's own name. */
+  subdomain: string;
+}
+
 export interface EngineCtx {
   apiToken: string;
   accountId: string;
@@ -227,6 +235,8 @@ async function applyMigrations(ctx: EngineCtx, cf: Cf, d1Id: string): Promise<vo
   });
 }
 
+/** The first domain, on a new install. Once any domain is active the person
+ *  runs their own list, and an update must not bring back one they deleted. */
 async function seedSendingDomain(ctx: EngineCtx, cf: Cf, d1Id: string): Promise<void> {
   const d = ctx.sendingDomain;
   await d1Query(
@@ -234,7 +244,8 @@ async function seedSendingDomain(ctx: EngineCtx, cf: Cf, d1Id: string): Promise<
     cf,
     d1Id,
     `INSERT INTO domains (id, name, zone_id, status, created_at)
-     VALUES ('dom_${ctx.randomHex(12)}', '${d.hostname.replaceAll("'", "''")}', '${d.zoneId}', 'pending', ${Date.now()})
+     SELECT 'dom_${ctx.randomHex(12)}', '${d.hostname.replaceAll("'", "''")}', '${d.zoneId}', 'pending', ${Date.now()}
+     WHERE NOT EXISTS (SELECT 1 FROM domains WHERE status = 'active')
      ON CONFLICT(name) DO NOTHING;`
   );
 }
@@ -328,64 +339,179 @@ const EMAIL_EVENTS = [
   'message.complained',
 ];
 
-/**
- * Subscribe the events queue to Email Sending lifecycle events for the
- * instance's sending domain. Body shape verified against wrangler 4.125's
- * implementation of `queues subscription create --source email.sending`:
- * POST /accounts/{id}/event_subscriptions/subscriptions with
- * source { type, zone_id, domain } and destination { type, queue_id }.
- * Failure degrades gracefully - the consumer works once the subscription is
- * added by hand, and the wizard says exactly how.
- */
-async function ensureEventSubscription(
+interface DomainRow {
+  name: string;
+  zone_id: string | null;
+  status: string;
+}
+
+/** Every domain the instance knows, oldest first. */
+async function listDomains(ctx: EngineCtx, cf: Cf, d1Id: string): Promise<DomainRow[]> {
+  const res = await d1Query(
+    ctx,
+    cf,
+    d1Id,
+    'SELECT name, zone_id, status FROM domains ORDER BY created_at, id;'
+  );
+  return res?.[0]?.results ?? [];
+}
+
+/** The zone a domain belongs to: the closest parent this account has.
+ *  Domains added in the dashboard don't carry a zone ID. */
+async function findZone(
   ctx: EngineCtx,
   cf: Cf,
+  domain: string
+): Promise<{ id: string; name: string } | null> {
+  const labels = domain.split('.');
+  for (let i = 0; i < labels.length - 1; i++) {
+    const name = labels.slice(i).join('.');
+    const found = await cf(
+      'GET',
+      `/zones?name=${encodeURIComponent(name)}&account.id=${ctx.accountId}`
+    );
+    const zone = (Array.isArray(found) ? found : []).find((z: { name: string }) => z.name === name);
+    if (zone) return { id: zone.id as string, name };
+  }
+  return null;
+}
+
+interface EventSubscription {
+  id: string;
+  name?: string;
+  source?: { type?: string; domain?: string };
+  destination?: { queue_id?: string };
+}
+
+const subscriptionsPath = (ctx: { accountId: string }): string =>
+  `/accounts/${ctx.accountId}/event_subscriptions/subscriptions`;
+
+/** Every event subscription in the account, across pages. */
+async function listSubscriptions(ctx: { accountId: string }, cf: Cf): Promise<EventSubscription[]> {
+  const all = new Map<string, EventSubscription>();
+  // Until a page brings nothing new, so a smaller page size than the one
+  // asked for can't hide the rest.
+  for (let page = 1; page <= 100; page++) {
+    const res = await cf('GET', `${subscriptionsPath(ctx)}?page=${page}&per_page=100`);
+    const rows = (Array.isArray(res) ? res : (res?.subscriptions ?? [])) as EventSubscription[];
+    const before = all.size;
+    for (const row of rows) all.set(row.id, row);
+    if (all.size === before) break;
+  }
+  return [...all.values()];
+}
+
+/** The subscriptions that feed one queue with Email Sending events. */
+const feeding = (subs: EventSubscription[], queueId: string): EventSubscription[] =>
+  subs.filter((s) => s.source?.type === 'email.sending' && s.destination?.queue_id === queueId);
+
+/**
+ * Subscribe the events queue to every sending domain's lifecycle events.
+ * A subscription covers one domain, so this compares domains, never names:
+ * one made by hand from the dashboard's instructions counts too. Archived
+ * and deleted domains lose theirs.
+ *
+ * Body shape verified against wrangler 4.125's implementation of `queues
+ * subscription create --source email.sending`: source { type, zone_id,
+ * domain } and destination { type, queue_id }.
+ *
+ * Failure degrades gracefully: email still goes out, statuses stay at
+ * 'sent', and the wizard names the domains to finish in the dashboard.
+ */
+async function ensureEventSubscriptions(
+  ctx: EngineCtx,
+  cf: Cf,
+  domains: DomainRow[],
   eventsQueueId: string
 ): Promise<void> {
-  await step(ctx, 'event-subscription', 'Subscribe to delivery events', async () => {
-    const domain = ctx.sendingDomain.hostname;
-    const name = `${ctx.instance}-email-events`;
-    const base = `/accounts/${ctx.accountId}/event_subscriptions/subscriptions`;
+  const stepId = 'event-subscription';
+  const label = 'Subscribe to delivery events';
+  const base = subscriptionsPath(ctx);
+  const warn = (detail: string): void | Promise<void> =>
+    ctx.emit({ stepId, label, status: 'retry', detail: detail.slice(0, MAX_DETAIL) });
 
-    const existing = await cf('GET', `${base}?per_page=100`).catch(() => null);
-    const list = (Array.isArray(existing) ? existing : (existing?.subscriptions ?? [])) as {
-      id?: string;
-      name?: string;
-      destination?: { queue_id?: string };
-    }[];
-    const found = list.find((s) => s.name === name);
-    // A subscription left by an earlier instance with this name points at a
-    // queue that no longer exists; keeping it would silently lose every
-    // delivery event. Replace it.
-    if (found && (!found.destination?.queue_id || found.destination.queue_id === eventsQueueId))
-      return;
-    if (found?.id) {
-      await cf('DELETE', `${base}/${found.id}`, undefined, { tolerate: [10007, 10000, 1000] });
-    }
-
+  await step(ctx, stepId, label, async () => {
     try {
-      await cf('POST', base, {
-        name,
-        enabled: true,
-        source: { type: 'email.sending', zone_id: ctx.sendingDomain.zoneId, domain },
-        destination: { type: 'queues.queue', queue_id: eventsQueueId },
-        events: EMAIL_EVENTS,
-      });
+      const subs = await listSubscriptions(ctx, cf);
+      const ours = feeding(subs, eventsQueueId);
+      const covered = new Set(ours.map((s) => s.source?.domain?.toLowerCase()));
+      const names = new Set(subs.map((s) => s.name));
+      const missed: string[] = [];
+      let reason = '';
+
+      for (const d of domains) {
+        if (d.status === 'archived' || covered.has(d.name.toLowerCase())) continue;
+        try {
+          const zoneId = d.zone_id ?? (await findZone(ctx, cf, d.name))?.id;
+          if (!zoneId) throw new Error('its zone is not in this account');
+          // An earlier install may have left this name on a queue that is gone.
+          let name = `${ctx.instance}-events-${d.name.replaceAll('.', '-')}`;
+          if (names.has(name)) name += `-${ctx.randomHex(3)}`;
+          names.add(name);
+          await cf('POST', base, {
+            name,
+            enabled: true,
+            source: { type: 'email.sending', zone_id: zoneId, domain: d.name },
+            destination: { type: 'queues.queue', queue_id: eventsQueueId },
+            events: EMAIL_EVENTS,
+          });
+        } catch (err) {
+          // A domain still being set up may not be in Email Sending yet; the
+          // dashboard walks through it, and the next update tries again.
+          if (d.status !== 'active') continue;
+          missed.push(d.name);
+          reason ||= err instanceof Error ? err.message.slice(0, 80) : 'error';
+        }
+      }
+
+      const live = new Set(
+        domains.filter((d) => d.status !== 'archived').map((d) => d.name.toLowerCase())
+      );
+      for (const s of ours) {
+        const domain = s.source?.domain?.toLowerCase();
+        if (!domain || live.has(domain)) continue;
+        // Harmless if it stays: nothing is sent from that domain any more.
+        await cf('DELETE', `${base}/${s.id}`).catch(() => undefined);
+      }
+
+      if (missed.length) {
+        await warn(
+          `Delivery tracking could not be turned on (${reason}). In Postey, open Domains and set up Delivery tracking for: ${missed.join(', ')}`
+        );
+      }
     } catch (err) {
-      // Degrade gracefully with instructions. Delivery still works; statuses
-      // simply stay at 'sent' until the subscription is added by hand.
-      await ctx.emit({
-        stepId: 'event-subscription',
-        label: 'Subscribe to delivery events',
-        status: 'retry',
-        detail:
-          `Could not create the event subscription automatically (${err instanceof Error ? err.message.slice(0, 80) : 'error'}). One-time manual fix: npx wrangler queues subscription create ${ctx.instance}-events-queue --source email.sending --zone-id ${ctx.sendingDomain.zoneId} --domain ${domain} --events ${EMAIL_EVENTS.join(',')}`.slice(
-            0,
-            MAX_DETAIL
-          ),
-      });
+      await warn(
+        `Delivery tracking could not be checked (${err instanceof Error ? err.message.slice(0, 80) : 'error'}). In Postey, open Domains and set up Delivery tracking for any domain where it is off.`
+      );
     }
   });
+}
+
+/** One label at most, as the wizard's own domain picker allows: anything
+ *  else would be refused when the next update sends it back. */
+const SUBDOMAIN = /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)?$/;
+
+/**
+ * The domain that stands for this instance: the one picked at install while
+ * it is in use, then the oldest active one.
+ */
+async function primaryDomain(
+  ctx: EngineCtx,
+  cf: Cf,
+  domains: DomainRow[]
+): Promise<PrimaryDomain | null> {
+  const active = domains.filter((d) => d.status === 'active');
+  const installed = domains.find((d) => d.name === ctx.sendingDomain.hostname);
+  if (!active.length || (installed && installed.status !== 'archived')) return null;
+  for (const d of active) {
+    const zone = await findZone(ctx, cf, d.name).catch(() => null);
+    if (!zone) continue;
+    const subdomain = d.name === zone.name ? '' : d.name.slice(0, -zone.name.length - 1);
+    if (SUBDOMAIN.test(subdomain)) {
+      return { zoneId: zone.id, zoneName: zone.name, subdomain };
+    }
+  }
+  return null;
 }
 
 /** Current Durable Object migration tag of a script, or null when the
@@ -517,6 +643,9 @@ export interface ProvisionResult {
   /** One-time code the first sign-up must present. Only present while the
    *  instance is unclaimed; travels to the user's browser once. */
   claimCode?: string;
+  /** Set when the domain picked at install is no longer used: the one to
+   *  remember for this instance instead. */
+  sendingDomain?: PrimaryDomain;
 }
 
 export async function provisionInstance(ctx: EngineCtx): Promise<ProvisionResult> {
@@ -576,7 +705,12 @@ export async function provisionInstance(ctx: EngineCtx): Promise<ProvisionResult
     })().catch(() => undefined);
   });
 
-  await ensureEventSubscription(ctx, cf, eventsQueueId);
+  const domains = await listDomains(ctx, cf, d1Id);
+  await ensureEventSubscriptions(ctx, cf, domains, eventsQueueId);
+  const primary = await primaryDomain(ctx, cf, domains);
+  const sendingHost = primary
+    ? [primary.subdomain, primary.zoneName].filter(Boolean).join('.')
+    : ctx.sendingDomain.hostname;
 
   const assetsJwt = await uploadAssets(ctx, cf, N.apiWorker);
   const headers = await headersRules(ctx);
@@ -601,7 +735,7 @@ export async function provisionInstance(ctx: EngineCtx): Promise<ProvisionResult
         { type: 'send_email', name: 'EMAIL' },
         { type: 'plain_text', name: 'ENVIRONMENT', text: 'production' },
         { type: 'plain_text', name: 'SEND_URL', text: sendUrl },
-        { type: 'plain_text', name: 'SENDING_DOMAIN', text: ctx.sendingDomain.hostname },
+        { type: 'plain_text', name: 'SENDING_DOMAIN', text: sendingHost },
         // The dashboard's domain setup deep-links into this account's Email
         // Service pages and names this instance's inbound worker and events
         // queue in the steps it shows (the instance holds no token).
@@ -702,7 +836,7 @@ export async function provisionInstance(ctx: EngineCtx): Promise<ProvisionResult
     claimCode = code;
   });
 
-  return { apiUrl, sendUrl, claimCode };
+  return { apiUrl, sendUrl, claimCode, ...(primary ? { sendingDomain: primary } : {}) };
 }
 
 /* ── account helpers (tokens never stored) ───────────────────────── */
@@ -917,28 +1051,24 @@ export async function destroyInstance(ctx: DestroyCtx): Promise<DestroyResult> {
     }
   });
 
-  // Before the queue it delivers to: a subscription left behind would be
-  // reused by a later instance of the same name and lose its events.
-  await step(ctx, 'subscription-teardown', 'Delete delivery-event subscription', async () => {
-    const base = `/accounts/${ctx.accountId}/event_subscriptions/subscriptions`;
-    const name = `${ctx.instance}-email-events`;
+  // Before the queue they deliver to: afterwards nothing says which
+  // subscriptions were this instance's.
+  await step(ctx, 'subscription-teardown', 'Delete delivery-event subscriptions', async () => {
     try {
-      const existing = await cf('GET', `${base}?per_page=100`);
-      const list = (Array.isArray(existing) ? existing : (existing?.subscriptions ?? [])) as {
-        id?: string;
-        name?: string;
-      }[];
-      const hit = list.find((s) => s.name === name);
-      if (hit?.id) await cf('DELETE', `${base}/${hit.id}`, undefined, { tolerate: gone });
+      const queue = (await listQueues(ctx, cf)).find((q) => q.queue_name === N.eventsQueue);
+      if (!queue) return;
+      for (const s of feeding(await listSubscriptions(ctx, cf), queue.queue_id)) {
+        await cf('DELETE', `${subscriptionsPath(ctx)}/${s.id}`, undefined, { tolerate: gone });
+      }
     } catch (err) {
       // Tokens without event-subscription access can't do this; like the
       // deploy side, say how to finish by hand rather than block teardown.
       await ctx.emit({
         stepId: 'subscription-teardown',
-        label: 'Delete delivery-event subscription',
+        label: 'Delete delivery-event subscriptions',
         status: 'retry',
         detail:
-          `Could not delete "${name}" (${err instanceof Error ? err.message.slice(0, 80) : 'error'}). Delete it in Cloudflare: Queues › ${N.eventsQueue} › Subscriptions.`.slice(
+          `Could not delete the delivery-event subscriptions (${err instanceof Error ? err.message.slice(0, 80) : 'error'}). Delete them in Cloudflare: Queues › ${N.eventsQueue} › Subscriptions.`.slice(
             0,
             MAX_DETAIL
           ),

@@ -6,6 +6,12 @@ ships separately and is not listed here.
 
 ## Unreleased
 
+### Fixed
+
+- Delivery tracking now covers every active domain, not just the one picked at install. Updating turns it on for the domains that were missed, so their emails move from Sent to Delivered and their bounces are recorded.
+- The Delivery tracking step on a domain's page says what is lost while it is off, and links to the update that turns it on.
+- Updating no longer brings back an install domain you deleted.
+
 ## 0.0.68 - 2026-12-25
 
 ### Added

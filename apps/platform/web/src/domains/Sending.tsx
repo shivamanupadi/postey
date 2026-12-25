@@ -8,6 +8,7 @@ import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, KeyRound, List, Plug, type LucideIcon } from 'lucide-react';
 import { api, fmtTime, fmtWhen } from '@/lib/api';
 import { Button, Card, Dialog, ErrorNote, Field, Input, KV, Note, Tile, toast } from '@/lib/ui';
+import { updateUrl, useInstanceConfig } from '@/lib/instance';
 import { sendingLane, type DomainRow } from './model';
 import { LaneBadge } from './parts';
 import { StepBody, type StepContext } from './step-bodies';
@@ -93,6 +94,7 @@ export function Sending({
   const active = d.status === 'active';
   const justOn = useJustTurnedOn(active);
   const [tracking, setTracking] = useState(false);
+  const config = useInstanceConfig();
   const [editingFrom, setEditingFrom] = useState(false);
   const setup = steps.filter((s) => !s.optional);
   const events = steps.find((s) => s.key === 'events');
@@ -156,9 +158,7 @@ export function Sending({
                   'On'
                 ) : (
                   <span className="inline-flex flex-wrap items-center justify-end gap-2.5">
-                    <span className="font-normal text-mute">
-                      Off. Emails show Sent, never Delivered
-                    </span>
+                    <span className="font-normal text-mute">Off. Bounces aren’t recorded</span>
                     {events && (
                       <Button
                         variant="plain"
@@ -179,9 +179,19 @@ export function Sending({
           <div className="k-rise min-w-0">
             <h2 className="mt-5">Set up delivery tracking</h2>
             <p className="mb-3 text-mute">
-              Optional. It tells you when an email from {d.name} is delivered or bounces. It turns
-              on by itself when the first update arrives.
+              Cloudflare reports deliveries one domain at a time. Until this is on for {d.name},
+              bounces and spam complaints aren’t recorded, so Postey can’t stop emailing addresses
+              that bounce. It shows On when the first report arrives.
             </p>
+            {config?.deployInstanceId && (
+              <p className="mb-3 text-mute">
+                <a href={updateUrl(config)} target="_blank" rel="noreferrer">
+                  Run the Postey update
+                </a>{' '}
+                to turn it on for all your active domains, even if you have the newest version. Or
+                do it here for this one:
+              </p>
+            )}
             <StepBody step="events" ctx={ctx} />
           </div>
         )}

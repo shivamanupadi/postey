@@ -645,6 +645,7 @@ export const deployRoute = app
           api_url: result.apiUrl,
           send_url: result.sendUrl,
           deployed_version: artifacts.version ?? null,
+          ...(result.sendingDomain ? { sending_domain: JSON.stringify(result.sendingDomain) } : {}),
         });
         send({ type: 'done', ...result });
       } catch (err) {
