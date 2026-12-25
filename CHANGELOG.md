@@ -6,6 +6,8 @@ ships separately and is not listed here.
 
 ## Unreleased
 
+## 0.0.68 - 2026-12-25
+
 ### Added
 
 - Folders: Inbox, Starred, Snoozed, Sent, Drafts, Scheduled, All mail, Spam and Trash. Trash and Spam empty themselves after 30 days.
